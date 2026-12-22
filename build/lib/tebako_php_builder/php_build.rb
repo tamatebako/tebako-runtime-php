@@ -119,7 +119,10 @@ module TebakoPhpBuilder
     def abi
       @abi ||= begin
         header = File.join(src_dir, "Zend", "zend_modules.h")
-        match = File.read(header).match(/^#define ZEND_MODULE_API_NO (\d+)$/)
+        # php 8.6's header carries a UTF-8 copyright sign; the builder
+        # containers run under a C locale (US-ASCII default external
+        # encoding), where a regex match on that byte raises.
+        match = File.read(header, encoding: "UTF-8").match(/^#define ZEND_MODULE_API_NO (\d+)$/)
         unless match
           raise TebakoPhpBuilder::Error.new(
             "no ZEND_MODULE_API_NO in #{header} — the upstream version header grammar drifted", 106
