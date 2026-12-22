@@ -91,8 +91,10 @@ render (`tools/registry_update.rb`), and the registry bot PR. `publish`
 defaults to **false**: publishing is an explicit operator act.
 
 `lint.yml` is the static gate (no builds): the same contract check, the
-catalog/matrix resolution, a `ruby -c` sweep over every authored ruby
-file, and a parse pass over every authored YAML/JSON.
+catalog/matrix resolution (the explicit-version filter sample is read
+from the catalog, never hardcoded in the workflow), a `ruby -c` sweep
+over every authored ruby file, and a parse pass over every authored
+YAML/JSON.
 
 ## The inputs (both pinned, both verified)
 

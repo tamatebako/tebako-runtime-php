@@ -117,6 +117,6 @@ release_tooling: "v0.5.1"
 #   full    — the tip of every supported line
 #   tidy    — the primary smoke set
 php:
-  catalog: ["8.4.28"]
-  full: ["8.4.28"]
-  tidy: ["8.4.28"]
+  catalog: ["8.4.29", "8.5.14", "8.6.1"]
+  full: ["8.4.29", "8.5.14", "8.6.1"]
+  tidy: ["8.4.29"]

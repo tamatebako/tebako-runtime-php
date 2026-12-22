@@ -33,7 +33,7 @@
 #
 # Usage:
 #   scripts/versions                     # the catalog, as a JSON array
-#   scripts/versions --filter SPEC       # full | tidy | catalog | "8.4.28,8.5.13"
+#   scripts/versions --filter SPEC       # full | tidy | catalog | "8.4.29,8.5.14"
 #   scripts/versions --pin KEY           # a top-level pin's raw value
 #                                        # (link_unit_release | container_version |
 #                                        #  contract_version)

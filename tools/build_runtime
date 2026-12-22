@@ -65,7 +65,7 @@
 # smoke (tools/boot_smoke).
 #
 # Usage:
-#   tools/build_runtime --php 8.4.28 [--output PATH] [--prefix DIR]
+#   tools/build_runtime --php 8.4.29 [--output PATH] [--prefix DIR]
 #                       [--tebako-version X.Y.Z] [--src-mirror URL]
 #                       [--link-unit-release TAG] [--link-unit-pid PID]
 #                       [--arch ARCH] [--jobs N]
@@ -91,7 +91,7 @@ options = {
 
 parser = OptionParser.new do |opts|
   opts.banner = "Usage: tools/build_runtime [options]"
-  opts.on("--php VERSION", "php version to build (e.g. 8.4.28), required") { |v| options[:php] = v }
+  opts.on("--php VERSION", "php version to build (e.g. 8.4.29), required") { |v| options[:php] = v }
   opts.on("-o", "--output PATH", "Output runtime package path " \
                                  "(default: runtime-packages/tebako-runtime-<tebako>-php-<php>-<triplet>)") do |v|
     options[:output] = v
