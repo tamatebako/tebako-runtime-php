@@ -37,11 +37,11 @@ module TebakoPhpBuilder
   # factory's Makefile.pre substitution analog — a generated-build-file
   # edit, never a source patch; the php.net tarball ships pristine):
   #
-  #   * the sapi/cli/php_cli.lo compile recipe gains -Dmain=php_cli_main,
-  #     renaming the interpreter's entry point at compile time ("main"
-  #     occurs in php_cli.c exactly once as the function definition; the
-  #     remaining occurrences are a string literal and an include
-  #     filename, where a macro never expands);
+  #   * the CLI entry-point compile recipes gain -Dmain=php_cli_main,
+  #     renaming the interpreter's entry point at compile time: through
+  #     php 8.5 "main" lives in sapi/cli/php_cli.c; php 8.6 split it into
+  #     sapi/cli/php_cli_main.c, so the pattern matches both recipes
+  #     (whichever file does not define main is unaffected by the macro);
   #   * BUILD_CLI's link recipe appends sapi/cli/tebako_php_main.o (the
   #     fs TU — build/resources/tebako_php_main.c — providing the real
   #     main, which boots the driver and forwards to php_cli_main) and
@@ -289,9 +289,10 @@ module TebakoPhpBuilder
 
       substitutions = [
         # 1. Rename the interpreter's entry point at compile time (the
-        #    class comment). The recipe line is the ONLY one naming
-        #    php_cli.c -> php_cli.lo.
-        [%r{^(\t\$\(LIBTOOL\) --tag=CC --mode=compile .*)( -c \S*sapi/cli/php_cli\.c -o sapi/cli/php_cli\.lo.*)$},
+        #    class comment). Through php 8.5 the recipe is php_cli.c ->
+        #    php_cli.lo; php 8.6 split main into php_cli_main.c ->
+        #    php_cli_main.lo, so both spellings are matched.
+        [%r{^(\t\$\(LIBTOOL\) --tag=CC --mode=compile .*)( -c \S*sapi/cli/php_cli(?:_main)?\.c -o sapi/cli/php_cli(?:_main)?\.lo.*)$},
          "\\1 -Dmain=php_cli_main\\2"],
         # 2. The link recipe gains the fs TU object + the tebako link line.
         [/^(BUILD_CLI = .*\$\(ZEND_EXTRA_LIBS\))( -o \$\(SAPI_CLI_PATH\).*)$/,
@@ -311,14 +312,14 @@ module TebakoPhpBuilder
       # The substitution invalidates any already-built php_cli object
       # (the class comment): force its recompilation under the renamed
       # main. A fresh tree carries none of these.
-      FileUtils.rm_f(Dir.glob(File.join(src_dir, "sapi", "cli", "{php_cli.lo,php_cli.o,php_cli.dep}")) +
-                     Dir.glob(File.join(src_dir, "sapi", "cli", ".libs", "php_cli.o")))
+      FileUtils.rm_f(Dir.glob(File.join(src_dir, "sapi", "cli", "{php_cli,php_cli_main}.{lo,o,dep}")) +
+                     Dir.glob(File.join(src_dir, "sapi", "cli", ".libs", "{php_cli,php_cli_main}.o")))
       puts "   ... Makefile substitutions applied"
     end
 
     def verify_substitutions(content)
       missing = []
-      missing << "the php_cli.lo compile recipe (-Dmain=php_cli_main)" unless content.include?("-Dmain=php_cli_main -c ")
+      missing << "the CLI entry compile recipe (-Dmain=php_cli_main)" unless content.include?("-Dmain=php_cli_main -c ")
       missing << "the BUILD_CLI link recipe" unless content.match?(/^BUILD_CLI = .*sapi\/cli\/tebako_php_main\.o \$\(TEBAKO_LIBS\) -o \$\(SAPI_CLI_PATH\)/)
       missing << "the $(SAPI_CLI_PATH) prerequisites" unless content.match?(/^\$\(SAPI_CLI_PATH\): .*sapi\/cli\/tebako_php_main\.o/)
       return if missing.empty?

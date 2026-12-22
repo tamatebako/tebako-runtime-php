@@ -59,14 +59,14 @@ Rationale:
 
 The link mechanism is build-time substitution on php's **generated
 Makefile**, never a source patch (the python factory's Makefile.pre
-analog): the `php_cli.lo` compile recipe gains `-Dmain=php_cli_main`
-(the interpreter's entry point is renamed at compile time — `main`
-occurs in `sapi/cli/php_cli.c` exactly once as the function definition;
-the remaining occurrences are a string literal and an include filename,
-where a macro never expands), the `BUILD_CLI` link recipe gains the fs
-TU object + `$(TEBAKO_LIBS)` (the scoped driver + tfs + the native
-closure, Mlibs), and the fs TU's compile rule lands under a marker
-comment. Every anchor must match exactly once — a php release whose
+analog): the CLI entry-point compile recipe gains `-Dmain=php_cli_main`
+(the interpreter's entry point is renamed at compile time — through
+php 8.5 `main` lives in `sapi/cli/php_cli.c`; php 8.6 split it into
+`sapi/cli/php_cli_main.c`, so both recipes are matched and the file
+without the definition ignores the macro), the `BUILD_CLI` link recipe
+gains the fs TU object + `$(TEBAKO_LIBS)` (the scoped driver + tfs +
+the native closure, Mlibs), and the fs TU's compile rule lands under a
+marker comment. Every anchor must match exactly once — a php release whose
 generated-Makefile grammar drifted is a named build error (exit 103),
 never a half-applied edit.
 

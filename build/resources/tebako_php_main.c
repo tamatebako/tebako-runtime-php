@@ -5,12 +5,12 @@
  * The tebako php fs TU (translation unit): the runtime exe's real main(),
  * linked INTO the php cli binary (the ruby/python pattern — README's
  * LINKED-driver decision). php's own entry point (sapi/cli/php_cli.c's
- * main) is renamed php_cli_main at COMPILE time (the generated Makefile's
- * php_cli.lo rule gains -Dmain=php_cli_main — a build-file substitution,
- * never a source patch; "main" occurs in php_cli.c exactly once as the
- * function definition, everywhere else only inside a string literal or an
- * include filename, where a macro never expands). This TU provides main
- * and forwards to php_cli_main after the boot.
+ * main through php 8.5; sapi/cli/php_cli_main.c's main from php 8.6) is
+ * renamed php_cli_main at COMPILE time (the generated Makefile's CLI
+ * entry compile recipe gains -Dmain=php_cli_main — a build-file
+ * substitution, never a source patch; "main" occurs in that file exactly
+ * once as the function definition). This TU provides main and forwards
+ * to php_cli_main after the boot.
  *
  * The interpreter is UNPATCHED (no tamatebako php source factory exists,
  * so this factory fetches pristine php.net tarballs): php's own libc file
@@ -65,7 +65,7 @@ extern int tebako_driver_boot(int *argc, char ***argv, const char *runtime_root)
 extern const char *tebako_mount_point(void);
 extern unsigned int tebako_driver_contract_version(void);
 
-/* php's cli entry: sapi/cli/php_cli.c's main, renamed at compile time
+/* php's cli entry: the CLI main (php_cli.c / php_cli_main.c), renamed at compile time
  * (the header comment). */
 extern int php_cli_main(int argc, char **argv);
 

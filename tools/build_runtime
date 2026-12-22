@@ -45,7 +45,8 @@
 #                        PhpBuild::CONFIGURE_ARGS — README's table)
 #   4. driver link       the fs TU (build/resources/tebako_php_main.c)
 #                        joins the CLI link via the generated-Makefile
-#                        substitution (php_cli.c's main renamed to
+#                        substitution (the CLI main — php_cli.c through
+#                        8.5, php_cli_main.c from 8.6 — renamed to
 #                        php_cli_main at compile time; BUILD_CLI appends
 #                        the fs TU object + $(TEBAKO_LIBS) — Mlibs)
 #   5. env image         the pruned install tree (layout card, preload

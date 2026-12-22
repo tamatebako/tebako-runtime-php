@@ -121,8 +121,9 @@ This repo is a **pure builder** of pristine upstream source. The driver
 link is composed by build-time substitutions on php's GENERATED
 `Makefile` (`PhpBuild#substitute_makefile`), never by a source patch:
 
-- `sapi/cli/php_cli.lo`'s compile recipe gains `-Dmain=php_cli_main`
-  (the interpreter's entry point renamed at compile time);
+- the CLI entry point's compile recipe gains `-Dmain=php_cli_main`
+  (the interpreter's entry point renamed at compile time: `php_cli.c`
+  through php 8.5, `php_cli_main.c` from php 8.6);
 - `BUILD_CLI`'s link recipe gains `sapi/cli/tebako_php_main.o
   $(TEBAKO_LIBS)`;
 - the `$(SAPI_CLI_PATH)` rule gains the fs TU object as a prerequisite,
