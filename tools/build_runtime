@@ -45,7 +45,8 @@
 #                        PhpBuild::CONFIGURE_ARGS — README's table)
 #   4. driver link       the fs TU (build/resources/tebako_php_main.c)
 #                        joins the CLI link via the generated-Makefile
-#                        substitution (php_cli.c's main renamed to
+#                        substitution (the CLI main — php_cli.c through
+#                        8.5, php_cli_main.c from 8.6 — renamed to
 #                        php_cli_main at compile time; BUILD_CLI appends
 #                        the fs TU object + $(TEBAKO_LIBS) — Mlibs)
 #   5. env image         the pruned install tree (layout card, preload
@@ -65,7 +66,7 @@
 # smoke (tools/boot_smoke).
 #
 # Usage:
-#   tools/build_runtime --php 8.4.28 [--output PATH] [--prefix DIR]
+#   tools/build_runtime --php 8.4.29 [--output PATH] [--prefix DIR]
 #                       [--tebako-version X.Y.Z] [--src-mirror URL]
 #                       [--link-unit-release TAG] [--link-unit-pid PID]
 #                       [--arch ARCH] [--jobs N]
@@ -91,7 +92,7 @@ options = {
 
 parser = OptionParser.new do |opts|
   opts.banner = "Usage: tools/build_runtime [options]"
-  opts.on("--php VERSION", "php version to build (e.g. 8.4.28), required") { |v| options[:php] = v }
+  opts.on("--php VERSION", "php version to build (e.g. 8.4.29), required") { |v| options[:php] = v }
   opts.on("-o", "--output PATH", "Output runtime package path " \
                                  "(default: runtime-packages/tebako-runtime-<tebako>-php-<php>-<triplet>)") do |v|
     options[:output] = v
