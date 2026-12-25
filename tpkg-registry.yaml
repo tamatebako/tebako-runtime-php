@@ -84,12 +84,18 @@ payloads:
       aarch64-linux-musl:
         artifact: tebako-runtime-0.1.3-php-8.4.29-linux-musl-arm64.tfs
         sha256: ac142bc3c8db8db6bb2a4709b4b717fd49a0742728f0918c4b40fd9bc688e54c
+      aarch64-macos:
+        artifact: tebako-runtime-0.1.3-php-8.4.29-macos-arm64.tfs
+        sha256: ab592b17d619168e543cdc08ab6745c740435a144c62f0d0fc99e368e9e5082d
       x86_64-linux-gnu:
         artifact: tebako-runtime-0.1.3-php-8.4.29-linux-gnu-x86_64.tfs
         sha256: f94e7dc760b2ef9ed96aa5b964ac12489a8ccdc02ee7725ea9e3dc2400e23548
       x86_64-linux-musl:
         artifact: tebako-runtime-0.1.3-php-8.4.29-linux-musl-x86_64.tfs
         sha256: b50077eab957c2f7c7155d364a3e36c3bc88e3db7d6784a1f932d75811a68be4
+      x86_64-macos:
+        artifact: tebako-runtime-0.1.3-php-8.4.29-macos-x86_64.tfs
+        sha256: 740d5dab1c14e1653af0317d7bd8470c767bd24b4502b8cbf1885c69980468d4
     release:
       ref: tfs:github:tamatebako/tebako-runtime-php:v0.1.3
   - version: 8.5.14-0.1.2
@@ -116,12 +122,18 @@ payloads:
       aarch64-linux-musl:
         artifact: tebako-runtime-0.1.3-php-8.5.14-linux-musl-arm64.tfs
         sha256: 23569aa03f48aac8640daad928421b03e48696821f85d7b5e0aa5901be9f2163
+      aarch64-macos:
+        artifact: tebako-runtime-0.1.3-php-8.5.14-macos-arm64.tfs
+        sha256: ee85195ca6b59a1b4f84f594c0d5774afda968abb4441e3aa1003b321cf7ca3d
       x86_64-linux-gnu:
         artifact: tebako-runtime-0.1.3-php-8.5.14-linux-gnu-x86_64.tfs
         sha256: f1e800026d15120c4be429cda5b811a2f7aea02d081ad3a3bbce741868232a7d
       x86_64-linux-musl:
         artifact: tebako-runtime-0.1.3-php-8.5.14-linux-musl-x86_64.tfs
         sha256: 935167e97f0762733a1e4bdadde78e8255e40402797f02c65a4ee36acfc1fb26
+      x86_64-macos:
+        artifact: tebako-runtime-0.1.3-php-8.5.14-macos-x86_64.tfs
+        sha256: c5731ab1a5ac59dd101c84e5a0738c0015120b8dd54c0e4f37292056de8a6929
     release:
       ref: tfs:github:tamatebako/tebako-runtime-php:v0.1.3
   - version: 8.6.1-0.1.2
@@ -148,12 +160,18 @@ payloads:
       aarch64-linux-musl:
         artifact: tebako-runtime-0.1.3-php-8.6.1-linux-musl-arm64.tfs
         sha256: 6710a35da0c322e3e14f6805958af7b14f1ec292140fdfb3fdb4458a9bd21790
+      aarch64-macos:
+        artifact: tebako-runtime-0.1.3-php-8.6.1-macos-arm64.tfs
+        sha256: d7edd72ed6ee673e9afe2c7d71ef5be5ad55564779b8e1b4f2c9e09b52b69189
       x86_64-linux-gnu:
         artifact: tebako-runtime-0.1.3-php-8.6.1-linux-gnu-x86_64.tfs
         sha256: c88c59930eda37d46bca673d8ce74caa208246fdc948ddbdc66a14128a923f7b
       x86_64-linux-musl:
         artifact: tebako-runtime-0.1.3-php-8.6.1-linux-musl-x86_64.tfs
         sha256: 163b0c45c8efac72db13ec716ac680f91656cf8312a4812e762e6d4e16a5f114
+      x86_64-macos:
+        artifact: tebako-runtime-0.1.3-php-8.6.1-macos-x86_64.tfs
+        sha256: 7265f3ec6f1dce06f5e3a42bc5374ce3bd39577cfd49c8b0f3a01bbf598edffb
     release:
       ref: tfs:github:tamatebako/tebako-runtime-php:v0.1.3
   engine: php
