@@ -84,6 +84,9 @@ payloads:
       aarch64-linux-musl:
         artifact: tebako-runtime-0.1.2-php-8.5.14-linux-musl-arm64.tfs
         sha256: c7940094be95a50f49fa79b8f33ef36d911fb213ae1a6c51680ec43ee5970c1a
+      aarch64-macos:
+        artifact: tebako-runtime-0.1.2-php-8.5.14-macos-arm64.tfs
+        sha256: 96b1f9c5254dffece73625decd101890975cab09c72947fee29de78da16bceb6
       x86_64-linux-gnu:
         artifact: tebako-runtime-0.1.2-php-8.5.14-linux-gnu-x86_64.tfs
         sha256: dfb1c65703484acf526f072f83cdcf19c079492ff1b9b7b528ac162d6b44050e
