@@ -106,8 +106,9 @@ YAML/JSON.
 - **the link unit** — `link-unit-<ver>-<pid>.tar.gz` from the pinned
   tamatebako/tebako release (`contract.yml link_unit_release`), fetched
   through the ruby factory's `ci/link-unit-download.sh` digest-anchor
-  idiom: the release's own SHA256SUMS is the trust anchor, and the
-  tfs CLI comes from the same pinned release. An empty pin, a missing
+  idiom: the release API's per-asset `digest` is the anchor (the retired
+  aggregate `SHA256SUMS` monolith is never read, tamatebako/tebako#1323),
+  and the tfs CLI comes from the same pinned release. An empty pin, a missing
   asset, or a checksum mismatch are hard named errors — this factory
   has no source-build path for the driver stack.
 
