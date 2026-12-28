@@ -197,6 +197,8 @@ surface that records the flags — plus a fib(35) timing tripwire).
 - The release machinery (publish/sign/audit): the tebako-release gem at
   `contract.yml`'s `release_tooling` tag (tamatebako/tebako-release-tooling
   is the single owner); this repo carries only its identity + policy in
-  `scripts/release_adapter.rb`.
+  `scripts/release_adapter.rb`. The shard's additive `capabilities`
+  array (spec 13 §2a, tebako#1347) is declared there too: `musl` on the
+  musl legs only (the minimal `--disable-all` build ships no JIT).
 - The boot-contract scenarios: `tools/boot_smoke`.
 - This architecture: `docs/build-chain.md`.
