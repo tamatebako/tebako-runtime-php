@@ -61,8 +61,8 @@ $defs:
     items:
       type: string
       # The line grammar's owner is PhpVersion::LINE_PATTERN
-      # (build/lib/tebako_php_builder/php_version.rb): plain x.y.z. This
-      # pattern mirrors it; the lint gate validates the catalog against
-      # both.
-      pattern: '^\d+\.\d+\.\d+$'
+      # (build/lib/tebako_php_builder/php_version.rb): plain x.y.z with an
+      # optional -jit flavor suffix. This pattern mirrors it; the lint
+      # gate validates the catalog against both.
+      pattern: '^\d+\.\d+\.\d+(?:-jit)?$'
     uniqueItems: true

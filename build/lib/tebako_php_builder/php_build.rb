@@ -73,6 +73,35 @@ module TebakoPhpBuilder
       --enable-phar
     ].freeze
 
+    # The flavor lines' additive configure policy (README's JIT flavor
+    # section). PHP's OPcache shape split at 8.5 (PhpVersion#opcache_builtin?):
+    #   - php 8.4: OPcache is an opt-in shared zend_extension, so a plain
+    #     line ships none (--disable-all) and a -jit line re-enables it
+    #     with --enable-opcache plus the in-tree JIT (--enable-opcache-jit).
+    #     make install lands opcache.so in the compiled-in extension dir
+    #     inside the env image, and ImageBuilder deploys the php.ini that
+    #     loads it (zend_extension=opcache) with opcache.enable_cli=1 +
+    #     opcache.jit=tracing.
+    #   - php 8.5+: OPcache is always built into the binary and always
+    #     loaded upstream (the --enable-opcache flag was removed and there
+    #     is no opcache.so). A -jit line spells --enable-opcache-jit; a
+    #     plain line spells --disable-opcache-jit so the flavor split stays
+    #     real (the plain runtime has no JIT compiled in). ImageBuilder's
+    #     php.ini then carries only the CLI/tracing directives (no
+    #     zend_extension line — upstream warns on it).
+    # PHP's JIT uses the bundled DynASM generator — no external
+    # LLVM/capstone toolchain is needed (build-time or shipped).
+    JIT_SHARED_OPCACHE_ARGS = %w[
+      --enable-opcache
+      --enable-opcache-jit
+    ].freeze
+    JIT_BUILTIN_OPCACHE_ARGS = %w[
+      --enable-opcache-jit
+    ].freeze
+    PLAIN_BUILTIN_OPCACHE_ARGS = %w[
+      --disable-opcache-jit
+    ].freeze
+
     def initialize(platform:, php_version:, prefix:, tarball:, src_sha256:, # rubocop:disable Metrics/ParameterLists,Metrics/MethodLength
                    link_unit:, link_unit_dir:, repo_root:, jobs: nil, macos_deployment_target: nil)
       @platform = platform
@@ -132,6 +161,22 @@ module TebakoPhpBuilder
       end
     end
 
+    # The configure invocation this line builds with: the fixed minimal
+    # CONFIGURE_ARGS plus the flavor-line args (the class comment —
+    # 8.4 shared opcache vs 8.5+ built-in OPcache). Public so the flavor
+    # build policy is assertable without running configure.
+    def configure_args
+      args = ["./configure", "--prefix=#{@platform.mount_root}"] + CONFIGURE_ARGS
+      args += if @php.jit?
+                @php.opcache_builtin? ? JIT_BUILTIN_OPCACHE_ARGS : JIT_SHARED_OPCACHE_ARGS
+              elsif @php.opcache_builtin?
+                PLAIN_BUILTIN_OPCACHE_ARGS
+              else
+                []
+              end
+      args
+    end
+
     # The compile flags the build ACTUALLY runs with, read back from the
     # generated Makefile's CFLAGS_CLEAN (the recipe's own record — the
     # contract card's built_from.cflags; available post-configure). The
@@ -172,7 +217,7 @@ module TebakoPhpBuilder
     end
 
     def tree_name
-      "php-#{@php.base_version}-src"
+      "php-#{@php.base_version}-src#{@php.jit? ? "-#{@php.flavor}" : ""}"
     end
 
     def extract
@@ -213,8 +258,9 @@ module TebakoPhpBuilder
 
     # The relocatable configure: the compiled-in prefix IS the mount root
     # (the default include_path and the php.ini search path then spell
-    # the runtime VFS path). The extension policy is CONFIGURE_ARGS (the
-    # class comment); NTS (non-ZTS) is the default and stays.
+    # the runtime VFS path). The extension policy is CONFIGURE_ARGS plus
+    # the flavor-line args (configure_args, the class comment); NTS
+    # (non-ZTS) is the default and stays.
     def configure
       if @platform.msys?
         raise TebakoPhpBuilder::Error.new(
@@ -223,7 +269,7 @@ module TebakoPhpBuilder
         )
       end
 
-      args = ["./configure", "--prefix=#{@platform.mount_root}"] + CONFIGURE_ARGS
+      args = configure_args
       puts "-- Configuring php #{@php_version} (#{@platform.host_id})"
       TebakoPhpBuilder::BuildHelpers.run_with_capture(args, env: configure_env, chdir: src_dir)
       puts "   ... compile flags (CFLAGS_CLEAN): #{recorded_cflags}"

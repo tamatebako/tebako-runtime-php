@@ -147,6 +147,22 @@ module TebakoPhpBuilder
       LINK_UNIT_PIDS.fetch([os_id, arch_id]) { raise TebakoPhpBuilder::Error.new("#{os_id}/#{arch_id}", 112) }
     end
 
+    # The platforms php's OPcache JIT builds on in this factory: the
+    # POSIX legs (upstream ext/opcache/config.m4's host_cpu whitelist —
+    # i386/x86/x86_64/amd64/aarch64 — admits every factory arch;
+    # musl and macOS are not excluded upstream, and the builds are NTS
+    # so Apple's arm64+ZTS restriction never applies). windows has no
+    # configure path in this factory yet (PhpBuild#configure refuses
+    # msys until the spec 17 §7 materialize tier). The matrix planner
+    # consults this to skip a jit line on a platform/arch php cannot
+    # JIT, loudly, before a leg spends compute.
+    JIT_OSES = %w[linux-gnu linux-musl macos].freeze
+    JIT_ARCHES = %w[x86_64 arm64].freeze
+
+    def self.jit_supported?(os_id, arch_id)
+      JIT_OSES.include?(os_id) && JIT_ARCHES.include?(arch_id)
+    end
+
     # This host's link-unit pid (the local-build default).
     def link_unit_pid
       self.class.link_unit_pid_for(host_os_id, host_arch_id)

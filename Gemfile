@@ -24,3 +24,8 @@ gem "octokit", "~> 7.1"
 # CI ruby (3.3) but bundled-gems-only on 3.4+ hosts (the maintainer's
 # local ruby), where the undeclared require LoadErrors.
 gem "base64", "~> 0.2"
+
+# The spec suite (tebako-runtime-python's Gemfile is the model).
+group :development, :test do
+  gem "rspec", "~> 3.13"
+end

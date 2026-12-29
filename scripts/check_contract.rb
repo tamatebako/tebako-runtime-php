@@ -51,15 +51,15 @@ require "json_schemer"
 require "pathname"
 require "yaml"
 
-REPO_ROOT = Pathname.new(File.expand_path("..", __dir__)).freeze
-$LOAD_PATH.unshift(REPO_ROOT.join("build", "lib").to_s)
+CONTRACT_CHECK_ROOT = Pathname.new(File.expand_path("..", __dir__)).freeze
+$LOAD_PATH.unshift(CONTRACT_CHECK_ROOT.join("build", "lib").to_s)
 
 require "tebako_php_builder"
 
 class ContractCheck
-  CONTRACT_YML = REPO_ROOT.join("contract.yml").freeze
-  SCHEMA_YML = REPO_ROOT.join("schema", "contract.schema.yml").freeze
-  VERSIONS_YML = REPO_ROOT.join("versions.yml").freeze
+  CONTRACT_YML = CONTRACT_CHECK_ROOT.join("contract.yml").freeze
+  SCHEMA_YML = CONTRACT_CHECK_ROOT.join("schema", "contract.schema.yml").freeze
+  VERSIONS_YML = CONTRACT_CHECK_ROOT.join("versions.yml").freeze
 
   # The Rust form the arm regexes (crates/tebako-driver/src/lib.rs in the
   # tebako product repo — the contract-2 driver, consumed as
@@ -76,12 +76,14 @@ class ContractCheck
   end
 
   # Human-readable violations: schema errors against contract.yml, a
-  # version set naming a version the catalog does not carry, a
+  # catalog line the version model rejects (e.g. a -jit below the JIT
+  # floor), a version set naming a version the catalog does not carry, a
   # catalog/pin skew between contract.yml and versions.yml, or a
   # yaml/driver contract-version disagreement. Empty when the contract is
   # well-formed and both representations agree.
   def errors
     violations = schema_errors
+    violations += line_errors if violations.empty?
     violations += set_errors if violations.empty?
     violations += source_pin_errors if violations.empty?
     violations += parity_errors if violations.empty?
@@ -126,6 +128,17 @@ class ContractCheck
     end
   end
 
+  # Every catalog line parses under PhpVersion (the grammar + the -jit
+  # floor) — the schema mirrors the grammar, but the model owns it.
+  def line_errors
+    YAML.load_file(@contract_yml).fetch("php").fetch("catalog").filter_map do |version|
+      TebakoPhpBuilder::PhpVersion.new(version)
+      nil
+    rescue TebakoPhpBuilder::Error => e
+      "#{@contract_yml}: php.catalog line #{version.inspect}: #{e.message}"
+    end
+  end
+
   def set_errors
     sets = YAML.load_file(@contract_yml).fetch("php")
     catalog = sets.fetch("catalog")
@@ -137,17 +150,21 @@ class ContractCheck
   end
 
   # The catalog <-> source-pin cross-lock (this factory IS the source-pin
-  # owner — no tamatebako source factory exists for php yet).
+  # owner — no tamatebako source factory exists for php yet). A -jit
+  # flavor line consumes the SAME pristine tarball as its base version,
+  # so the comparison is catalog lines -> base versions (versions.yml
+  # keys are base versions only).
   def source_pin_errors
     catalog = YAML.load_file(@contract_yml).fetch("php").fetch("catalog")
+    bases = catalog.map { |line| TebakoPhpBuilder::PhpVersion.new(line).base_version }.uniq
     data = YAML.load_file(@versions_yml)
     pins = data.is_a?(Hash) ? data["versions"] : nil
     return ["#{@versions_yml} is not a versions mapping (versions: <v>: {url, sha256, line})"] unless pins.is_a?(Hash)
 
-    violations = (catalog - pins.keys).map do |version|
+    violations = (bases - pins.keys).map do |version|
       "#{@versions_yml}: php #{version} is in the catalog but carries no source pin"
     end
-    violations += (pins.keys - catalog).map do |version|
+    violations += (pins.keys - bases).map do |version|
       "#{@versions_yml}: php #{version} is pinned but the catalog never builds it"
     end
     pins.each do |version, pin|

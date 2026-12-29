@@ -110,13 +110,37 @@ release_tooling: "v0.5.1"
 # in versions.yml — there is no tamatebako source factory for php yet, so
 # this factory fetches php.net's release tarballs directly; check_contract
 # locks catalog <=> versions.yml (a version in one but not the other is a
-# config bug).
+# config bug; a -jit line's source pin is its base version's pin — the
+# flavor is a configure-time ability of the SAME pristine tarball).
+#
+# Flavor lines (the x.y.z-jit suffix — grammar owned by
+# PhpVersion::LINE_PATTERN): a build ability rides the RELEASE LINE,
+# never a selector axis (spec 28 §8's truffleruby native/jvm precedent).
+# A jit line builds the SAME pristine source with the flavor configure
+# args and ships a php.ini in the env image enabling OPcache for CLI with
+# the tracing JIT (opcache.enable_cli=1, opcache.jit=tracing,
+# opcache.jit_buffer_size=64M) — choosing the -jit line means the JIT is
+# on by default (the python --enable-experimental-jit posture). The
+# OPcache shape splits at php 8.5 (PhpVersion#opcache_builtin?): php 8.4
+# builds OPcache as an opt-in shared zend_extension (a -jit line adds
+# --enable-opcache --enable-opcache-jit and ships opcache.so + a php.ini
+# carrying zend_extension=opcache; the plain line ships neither); php
+# 8.5+ always builds OPcache into the binary and always loads it upstream
+# (the --enable-opcache flag was removed and no opcache.so exists), so a
+# -jit line adds --enable-opcache-jit + the php.ini settings alone, while
+# the plain line spells --disable-opcache-jit so the JIT is not compiled
+# in (upstream still loads OPcache, inactive for CLI). PHP's JIT uses the
+# in-tree DynASM generator: no external toolchain is needed, and the
+# shipped runtime gains no system dependency.
+# tidy deliberately carries no jit line: the primary smoke set stays the
+# plain 8.4.29 (the flavor split is proved by the boot smoke's jit probe
+# in both directions on every full/catalog leg).
 #
 # Set grammar (tebako-runtime-ruby's semantics, via the python factory):
 #   catalog — every version this factory builds
-#   full    — the tip of every supported line
+#   full    — the tip of every supported line (jit lines included)
 #   tidy    — the primary smoke set
 php:
-  catalog: ["8.4.29", "8.5.14", "8.6.1"]
-  full: ["8.4.29", "8.5.14", "8.6.1"]
+  catalog: ["8.4.29", "8.5.14", "8.6.1", "8.4.29-jit", "8.5.14-jit", "8.6.1-jit"]
+  full: ["8.4.29", "8.5.14", "8.6.1", "8.4.29-jit", "8.5.14-jit", "8.6.1-jit"]
   tidy: ["8.4.29"]

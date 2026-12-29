@@ -88,12 +88,26 @@
 #   mount-root-malformed TEBAKO_MOUNT_ROOT=relative/path -> exit 65
 #   override-ungranted   TEBAKO_MOUNT_ROOT against an env image whose
 #                        layout lacks the grant -> exit 78
+#   jit                  the flavor split, both directions: a -jit LINE
+#                        (x.y.z-jit, the release-line flavor axis —
+#                        spec 28 §8) boots with OPcache loaded for CLI
+#                        and reports opcache_get_status()['jit']['on']
+#                        true; a plain line reports OPcache/JIT absent
+#                        (on 8.4 the extension/function are absent; on
+#                        8.5+ upstream always compiles OPcache into the
+#                        binary, so the plain line is built without JIT
+#                        (--disable-opcache-jit) and reports CLI-disabled
+#                        + no JIT). The configure line is checked too
+#                        (php -i): a --enable-opcache leak into the 8.4
+#                        plain build / a --enable-opcache-jit leak into
+#                        any plain build fails the leg.
 #
 # Usage:
 #   tools/boot_smoke [--runtime-root DIR | --exe PATH] [--tfs PATH]
 #                    [--scenario all|bare|boot|payload|compute-floor|
 #                                bad-mount|mount-root-override|
-#                                mount-root-malformed|override-ungranted]
+#                                mount-root-malformed|override-ungranted|
+#                                jit]
 #
 # Exit codes: 0 green · 141 usage/resolution · 143 a scenario failed.
 
@@ -296,7 +310,7 @@ def ungranted_fixture(tfs, dir, platform)
 end
 
 KNOWN_SCENARIOS = %w[bare boot payload compute-floor bad-mount mount-root-override
-                     mount-root-malformed override-ungranted].freeze
+                     mount-root-malformed override-ungranted jit].freeze
 # Scenarios that build images with the tfs CLI.
 TFS_SCENARIOS = %w[payload override-ungranted].freeze
 
@@ -307,7 +321,31 @@ def selected_scenarios(only)
   usage_error("unknown scenario '#{only}' (known: #{KNOWN_SCENARIOS.join(", ")})")
 end
 
-def run_scenarios(executable, platform, selected, tfs:)
+# The line the built runtime claims, recovered from the executable's name
+# (tebako-runtime-<tebako version>-php-<line>-<host_id>[.exe] — this
+# factory was born after tebako#716's language segment, so no era gate).
+# Returns nil for an --exe path outside the grammar — the flavor assertion
+# is meaningless without a declared line (the dev-debug path). The triplet
+# tail is matched against the HOST_IDS vocabulary, longest-first so a
+# nested id can never mis-bind.
+def expected_line(executable)
+  name = File.basename(executable, ".exe")
+  prefix = "tebako-runtime-#{File.read(File.join(REPO_ROOT, "VERSION")).strip}-" \
+           "#{TebakoPhpBuilder::Builder::LANG_SEGMENT}-"
+  return nil unless name.start_with?(prefix)
+
+  rest = name[prefix.length..]
+  triplet = TebakoPhpBuilder::Platform::HOST_IDS.values
+                                                .sort_by { |id| -id.length }
+                                                .find { |id| rest.end_with?("-#{id}") }
+  return nil unless triplet
+
+  TebakoPhpBuilder::PhpVersion.new(rest[0...-(triplet.length + 1)])
+rescue TebakoPhpBuilder::Error
+  nil
+end
+
+def run_scenarios(executable, platform, selected, tfs:, line:)
   image = "#{executable.sub(/\.exe\z/, "")}.tfs"
   mount_root = platform.mount_root
 
@@ -450,6 +488,82 @@ def run_scenarios(executable, platform, selected, tfs:)
         out, err, st = boot(executable, ["-v"],
                             { "TEBAKO_RUNTIME_IMAGE" => fixture, "TEBAKO_MOUNT_ROOT" => File.join(dir, "elsewhere") })
         expect_exit("override-ungranted", out, err, st, 78)
+      when "jit"
+        # Both directions ride the same probe: a -jit LINE must report
+        # OPcache loaded and the JIT on (opcache_get_status()['jit']['on']);
+        # a plain line must report OPcache ABSENT (a --enable-opcache leak
+        # into the plain build fails the leg). php.ini in the env image is
+        # what turns OPcache on for CLI with tracing JIT.
+        unless File.file?(image)
+          check("jit", false, "no sibling env image #{image}")
+          next
+        end
+        probe = <<~PHP
+          $status = function_exists('opcache_get_status') ? opcache_get_status(false) : false;
+          echo "JIT-PROBE\n";
+          echo "opcache-loaded: ", extension_loaded('Zend OPcache') ? "true" : "false", "\n";
+          echo "opcache-fn: ", function_exists('opcache_get_status') ? "true" : "false", "\n";
+          echo "enable-cli: ", ini_get('opcache.enable_cli') === '1' ? "true" : "false", "\n";
+          echo "jit-mode: ", ini_get('opcache.jit'), "\n";
+          echo "jit-on: ", (is_array($status) && ($status['jit']['on'] ?? false) === true) ? "true" : "false", "\n";
+        PHP
+        out, err, st = boot(executable, ["-r", probe], { "TEBAKO_RUNTIME_IMAGE" => image })
+        expect_ok("jit", out, err, st, "JIT-PROBE")
+        if line.jit?
+          check("jit: the OPcache extension is loaded", out.include?("opcache-loaded: true"),
+                "stdout: #{out}\nstderr: #{err}")
+          check("jit: opcache.enable_cli=1", out.include?("enable-cli: true"),
+                "stdout: #{out}\nstderr: #{err}")
+          check("jit: opcache.jit=tracing", out.include?("jit-mode: tracing"),
+                "stdout: #{out}\nstderr: #{err}")
+          check("jit: opcache_get_status()['jit']['on'] is true",
+                out.include?("opcache-fn: true") && out.include?("jit-on: true"),
+                "stdout: #{out}\nstderr: #{err}")
+        elsif line.opcache_builtin?
+          # php 8.5+ always compiles OPcache into the binary and always
+          # loads it, so the plain line can only report it inactive: the
+          # CLI path is off and the JIT is not built/on.
+          check("jit: 8.5+ plain line leaves OPcache inactive for CLI",
+                out.include?("opcache-loaded: true") && out.include?("enable-cli: false"),
+                "stdout: #{out}\nstderr: #{err}")
+          check("jit: the 8.5+ plain line reports no JIT", out.include?("jit-on: false"),
+                "stdout: #{out}\nstderr: #{err}")
+        else
+          check("jit: the 8.4 plain line ships no OPcache extension",
+                out.include?("opcache-loaded: false"),
+                "stdout: #{out}\nstderr: #{err}")
+          check("jit: the 8.4 plain line exposes no opcache_get_status",
+                out.include?("opcache-fn: false"),
+                "stdout: #{out}\nstderr: #{err}")
+          check("jit: the 8.4 plain line reports no JIT", out.include?("jit-on: false"),
+                "stdout: #{out}\nstderr: #{err}")
+        end
+        out, err, st = boot(executable, ["-i"], { "TEBAKO_RUNTIME_IMAGE" => image })
+        expect_ok("jit: php -i answers off the pair", out, err, st, "Configure Command")
+        configure_line = out.delete("\r")[/^Configure Command => .*$/].to_s
+        tokens = configure_line.scan(/--[a-z0-9-]+/)
+        if line.jit?
+          check("jit: the configure line enables the JIT",
+                tokens.include?("--enable-opcache-jit"),
+                "stdout's Configure Command row: #{configure_line}")
+          if line.opcache_builtin?
+            check("jit: the 8.5+ configure line omits the removed --enable-opcache flag",
+                  !tokens.include?("--enable-opcache"),
+                  "stdout's Configure Command row: #{configure_line}")
+          else
+            check("jit: the 8.4 configure line enables OPcache",
+                  tokens.include?("--enable-opcache"),
+                  "stdout's Configure Command row: #{configure_line}")
+          end
+        elsif line.opcache_builtin?
+          check("jit: the 8.5+ plain configure line disables the built-in JIT",
+                tokens.include?("--disable-opcache-jit") && !tokens.include?("--enable-opcache-jit"),
+                "stdout's Configure Command row: #{configure_line}")
+        else
+          check("jit: the 8.4 plain configure line never enables OPcache",
+                !tokens.include?("--enable-opcache") && !tokens.include?("--enable-opcache-jit"),
+                "stdout's Configure Command row: #{configure_line}")
+        end
       end
     end
   end
@@ -457,9 +571,19 @@ end
 
 executable = resolve_executable(options[:runtime_root], options[:exe])
 puts "-- Boot smoke: #{executable} (#{platform.host_id})"
+line = expected_line(executable)
 selected = selected_scenarios(options[:scenario])
+if selected.include?("jit") && line.nil?
+  if options[:scenario] == "jit"
+    usage_error("scenario 'jit' needs a runtime-named executable " \
+                "(tebako-runtime-<tebako>-php-<line>-<triplet>); got #{File.basename(executable)}")
+  end
+  puts "note: jit scenario skipped — #{File.basename(executable)} is outside the runtime-name grammar"
+  selected -= ["jit"]
+end
+usage_error("no scenarios selected") if selected.empty?
 tfs = (selected & TFS_SCENARIOS).any? ? resolve_tfs(options[:tfs]) : nil
-run_scenarios(executable, platform, selected, tfs: tfs)
+run_scenarios(executable, platform, selected, tfs: tfs, line: line)
 
 if $failures.positive?
   puts "#{$failures} scenario check(s) failed"

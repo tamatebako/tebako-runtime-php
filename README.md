@@ -23,17 +23,21 @@ containers), and macos x86_64 + arm64 (runner-native, with the spec 31
 sign+notarize arm gated on `APPLE_SIGNING_ENABLED`). The boot smoke
 carries the compute-floor scenario (php `-i` flags + the contract card's
 recorded CFLAGS + a fib(35) timing tripwire — tebako-runtime-python#79's
-port, warn-tiered on macos x86_64 while tebako#1095 is live). The publish
-pipeline is present and dispatch-proven — `publish.yml` (the python
-factory's coordinator port: per-leg publish+sign via the tebako-release
-gem, SLSA attest, `.manifest.json` shards, registry render) — but **no
-release has been cut**: every increment stays draft-PR-only until the
-whole chain is green end-to-end (the owner's rule). What is missing,
-each its own increment: the first real release, the windows leg (needs
-the spec 17 §7 materialize tier branches in the fs TU), the extension
-breadth + composer lane (the census's payload scenarios), the
-hello-runtimes arm, the php.net release monitor, and the boot-contract
-parity `spec/` suite.
+port, warn-tiered on macos x86_64 while tebako#1095 is live) and the
+`jit` flavor probe both directions (a `-jit` line reports OPcache loaded
+with `opcache_get_status()['jit']['on']` true; a plain line reports
+OPcache absent), and the spec suite (`spec/`) proves the version grammar,
+matrix engine, contract cross-lock, release capabilities and env-image
+`php.ini` without real builds. The publish pipeline is present and
+dispatch-proven — `publish.yml` (the python factory's coordinator port:
+per-leg publish+sign via the tebako-release gem, SLSA attest,
+`.manifest.json` shards, registry render) — but **no release has been
+cut**: every increment stays draft-PR-only until the whole chain is green
+end-to-end (the owner's rule). What is missing, each its own increment:
+the first real release, the windows leg (needs the spec 17 §7 materialize
+tier branches in the fs TU), the extension breadth + composer lane (the
+census's payload scenarios), the hello-runtimes arm, the php.net release
+monitor, and the full boot-contract parity suite.
 
 ## The driver is linked into the interpreter, not wrapped
 
@@ -140,6 +144,79 @@ closure must bind statically or ride the image, and composer needs
 openssl + phar + a spawn-surface declaration — a design step, not a
 flag flip.
 
+## The -jit flavor line (OPcache tracing JIT)
+
+A build ability rides the **release line** (the version string), never a
+new selector axis — spec 28 §8's truffleruby native/jvm precedent, and
+the tebako-runtime-python `3.13.15-jit` / `3.14.7-jit` precedent. The
+line grammar is `x.y.z` with the optional `-jit` suffix
+(`PhpVersion::LINE_PATTERN`): `8.4.29-jit`, `8.5.14-jit`, `8.6.1-jit`
+build the **same pristine php.net tarball** as their base version and
+publish as sibling runtime lines
+(`tebako-runtime-<tebako>-php-8.4.29-jit-<triplet>`). The flavor lines
+sit in `contract.yml`'s `catalog` and `full` sets; `tidy` deliberately
+stays the plain `8.4.29` (the primary smoke set stays minimal).
+
+- **Configure and OPcache shape (8.4 vs 8.5+):** php split OPcache's
+  build shape at 8.5 (`PhpVersion#opcache_builtin?`).
+  - **php 8.4:** OPcache is an opt-in shared `zend_extension`; `--disable-all`
+    turns it off on the plain line, and the `-jit` line adds
+    `--enable-opcache --enable-opcache-jit` (`PhpBuild`'s
+    `JIT_SHARED_OPCACHE_ARGS`). `opcache.so` lands in the compiled-in
+    extension directory inside the env image
+    (`lib/php/extensions/no-debug-non-zts-<api>/`) alongside the static
+    minimal extension set; `ImageBuilder` asserts it is staged (a missing
+    `opcache.*` is a named build error, exit 131).
+  - **php 8.5+:** upstream always builds OPcache into the binary and
+    always loads it (the `--enable-opcache` flag was removed and no
+    `opcache.so` exists — UPGRADING 8.5). The `-jit` line adds
+    `--enable-opcache-jit` (`JIT_BUILTIN_OPCACHE_ARGS`); the plain line
+    spells `--disable-opcache-jit` (`PLAIN_BUILTIN_OPCACHE_ARGS`) so the
+    JIT is not compiled into the plain binary. `ImageBuilder` deploys no
+    `zend_extension` line for these lines (upstream warns on it).
+  In every case `ImageBuilder` deploys `lib/php.ini` — php's compiled-in
+  config-file path is `<mount-root>/lib` (`/__tfs__/lib`, verified
+  against 8.4.29's configure).
+- **Default-on posture:** the shipped `php.ini` turns OPcache CLI and the
+  tracing JIT on (`opcache.enable=1`, `opcache.enable_cli=1`,
+  `opcache.jit=tracing`, `opcache.jit_buffer_size=64M`; on 8.4 it also
+  carries `zend_extension=opcache`), matching python's
+  `--enable-experimental-jit` default-on posture — choosing the `-jit`
+  line means the JIT is on. The plain line ships no `php.ini`: on 8.4
+  OPcache and the JIT are absent outright; on 8.5+ upstream always loads
+  the OPcache extension, but the plain line's CLI path is off and its
+  binary carries no JIT (`--disable-opcache-jit`), so
+  `opcache_get_status()['jit']['on']` is never true. This upstream
+  always-on OPcache is why the boot smoke's plain-direction probe checks
+  extension/function absence on 8.4 and `opcache.enable_cli` off + no JIT
+  on 8.5+.
+- **Build-time only:** php's JIT uses the bundled DynASM generator
+  (`ext/opcache/jit/ir/dynasm`) and the build host's C compiler — no
+  external LLVM/capstone toolchain is needed, and the shipped runtime
+  gains no system dependency.
+- **Platform coverage:** upstream's `ext/opcache/config.m4` gates JIT on
+  `host_cpu` `i[34567]86* | x86* | aarch64 | amd64`. Every env row this
+  factory builds qualifies: linux-gnu x86_64, linux-musl x86_64 + arm64,
+  macos x86_64 + arm64 (all NTS; the only upstream Apple restriction is
+  arm64+ZTS, which NTS does not hit). musl is not excluded upstream
+  (configure finds `mmap`/POSIX shared memory there); windows has no leg
+  in this factory (`PhpBuild#configure` refuses msys until the spec 17 §7
+  materialize tier lands). The matrix engine skips a `-jit` line on any
+  platform/arch outside `Platform::JIT_OSES` / `Platform::JIT_ARCHES`
+  loudly, never building with JIT silently disabled. On macOS the
+  hardened-runtime JIT entitlement (`com.apple.security.cs.allow-jit`)
+  is already in
+  `ci/runtime.entitlements` — required for the `-jit` line, inert on the
+  plain line.
+- **Mount-root override:** `TEBAKO_MOUNT_ROOT` relocates the image mount;
+  php's compiled-in config-file path still names the baked root
+  (`/__tfs__`), so a `-jit` line under a mount-root override boots the
+  plain behavior (no `php.ini` found; CLI OPcache/JIT off — and OPcache
+  absent altogether on 8.4).
+- **Workload caveat:** JIT benefit is workload-dependent — CPU-heavy PHP
+  loops gain, while I/O-bound request scripts may see little or no
+  improvement (the same caveat as the Ruby JIT guide).
+
 ## The artifacts (per version × triplet)
 
 - `tebako-runtime-<tebako>-php-<php>-<triplet>[.exe]` — the
@@ -158,6 +235,11 @@ flag flip.
   (`__tpkg__/manifest.yaml`). Packed by `tfs mkimage` (the limnifs
   writer — the current default format; a build-time factory tool,
   never a runtime dependency of the shipped package).
+- For a `-jit` line the env image also carries `lib/php.ini` (OPcache
+  enabled for CLI with tracing JIT); on php 8.4 it also carries
+  `opcache.so` (the shared Zend extension under the compiled-in extension
+  directory), while on 8.5+ OPcache is built into the exe and no
+  `opcache.so` exists. The plain line carries no `php.ini`.
 - `<package>.abi` — the exe's abi facet: the Zend module API version a
   compiled extension pins (read from the built source's
   `Zend/zend_modules.h` `ZEND_MODULE_API_NO`); the release flow folds it
@@ -185,7 +267,9 @@ in versions.yml)                 (spec-17 driver + tfs + closure)
         |                                   |
         v                                   v
    fetch + verify  ────────►  link the driver into the php cli
-        configure && make (--prefix=<mount root>, NTS, static exts)
+        configure && make (--prefix=<mount root>, NTS, static exts;
+                           + flavor JIT flags on -jit: 8.4 shared OPcache
+                           --enable-opcache, 8.5+ built-in --enable-opcache-jit)
                         |
                         v
         assemble env layout (install tree pruned + preload shim
@@ -195,7 +279,7 @@ in versions.yml)                 (spec-17 driver + tfs + closure)
                         v
         provenance gate (ci/check_symbol_provenance.sh)
         boot smoke (tools/boot_smoke: bare/boot/payload boots,
-        TEBAKO_MOUNT_ROOT 65/78 parity, bad-mount 69)
+        TEBAKO_MOUNT_ROOT 65/78 parity, bad-mount 69, jit both ways)
 ```
 
 The source tarballs are php.net's own (no tamatebako php source factory
@@ -214,6 +298,11 @@ and SHAs never appear in workflow YAML. The dispatch filters are
 `php_filter=full|tidy|catalog|<list>`, `platform=all|linux-gnu|…`,
 `arch_filter=all|x86_64|arm64` — the python factory's grammar, so the
 next platform's increment adds a matrix row, never a re-derivation.
+Flavor lines (`8.4.29-jit`, …) are ordinary catalog lines to the
+filters; the matrix engine validates each line through `PhpVersion`,
+marks a leg `jit: true`, and skips a `-jit` line loudly on an arch
+outside the upstream JIT whitelist (`Platform::JIT_OSES` / `JIT_ARCHES`).
+No extra per-leg provisioning is needed (bundled DynASM).
 
 ## contract.yml — the pins
 
@@ -237,9 +326,13 @@ next platform's increment adds a matrix row, never a re-derivation.
   tag the Gemfile pins (the publish/sign/audit machinery's single
   owner; the factory's policy rides `scripts/release_adapter.rb`).
 - `php:` — the version catalog (`catalog` / `full` / `tidy` sets).
-  The per-version **source pins** (url + sha256) live in
-  `versions.yml`; `scripts/check_contract.rb` cross-locks the two (a
-  version in one but not the other is a config bug).
+  The plain lines plus the `-jit` flavor lines (`8.4.29-jit`,
+  `8.5.14-jit`, `8.6.1-jit`) in `catalog`/`full`; `tidy` stays plain.
+  The per-version **source pins** (url + sha256, keyed by base version)
+  live in `versions.yml`; `scripts/check_contract.rb` cross-locks the two
+  (a catalog line's base version with no pin, or a pin no catalog line
+  builds, is a config bug — a `-jit` line consumes its base version's
+  tarball pin).
 
 ## Layout
 
@@ -256,23 +349,28 @@ next platform's increment adds a matrix row, never a re-derivation.
   grammar / reads the pins (contract.yml is the SSOT).
 - `scripts/compute_matrix.rb` — the matrix engine: catalog × env
   vocabulary under the dispatch filters → the leg matrix (with
-  `host_id` and `link_unit_pid`), plus the `--format env|phps` forms
-  the release job's expectations read.
+  `host_id`, `link_unit_pid`, and `jit` for the flavor lines), plus the
+  `--format env|phps` forms the release job's expectations read.
 - `scripts/release_adapter.rb` — this factory's tebako-release
   declaration (repo, language, the package-name grammar's version
-  capture) through the gem's adapter seam.
+  capture, the shard's `capabilities` array: `jit` on a `-jit` line +
+  `musl` on the musl legs) through the gem's adapter seam.
 - `tools/build_runtime` — the build entry point (fetch → verify →
   build → link → pack → package → sidecars).
-- `tools/boot_smoke` — the post-build acceptance gate (8 scenarios:
+- `tools/boot_smoke` — the post-build acceptance gate (9 scenarios:
   bare/boot/payload/compute-floor/bad-mount + the `TEBAKO_MOUNT_ROOT`
-  override trio). Needs `TEBAKO_TFS` (the tfs CLI, for the fixture
-  images) and the runtime-packages tree.
+  override trio + `jit` both directions). Needs `TEBAKO_TFS` (the tfs
+  CLI, for the fixture images) and the runtime-packages tree.
 - `tools/registry_update.rb` — the registry render (spec 04 §2's
   mirror): the release's `.manifest.json` shards → `tpkg-registry.yaml`.
 - `build/lib/tebako_php_builder/` — the build model (the
   tebako-runtime-python `build/lib` port): Contract, Platform,
   PhpVersion, SourceFetcher, LinkUnit, Mlibs, PhpBuild, ImageBuilder,
   ImageManifest, ImagePackager, TfsTool, Builder.
+- `spec/` — the rspec suite (no real builds): PhpVersion's line grammar
+  + `-jit` floor, Platform's JIT-arch gate, the matrix engine's flavor
+  legs, the contract cross-lock, release_adapter's `jit`/`musl`
+  capabilities, ImageBuilder's `php.ini` + manifest facets.
 - `build/resources/tebako_php_main.c` — the fs TU template (the
   interpreter's real `main`; see the re-exec section).
 - `ci/check_symbol_provenance.sh` — the symbol-provenance gate: the
@@ -291,8 +389,8 @@ next platform's increment adds a matrix row, never a re-derivation.
   release coordinator: per-leg publish+sign fan-out, the whole-matrix
   audit, the registry render + bot PR).
 - `.github/workflows/lint.yml` — the static gate: schema validation,
-  catalog/matrix resolution, the `ruby -c` sweep, YAML/JSON parse
-  checks.
+  catalog/matrix resolution, the `ruby -c` sweep, the rspec suite,
+  YAML/JSON parse checks.
 
 ## Follow-ups
 
@@ -302,7 +400,7 @@ next platform's increment adds a matrix row, never a re-derivation.
    the fs TU).
 3. Extension breadth + the composer lane (see the extension-set
    section).
-4. The boot-contract parity suite (`spec/`) against the ruby driver's
+4. The full boot-contract parity suite against the ruby driver's
    contract suite where the cases overlap.
 5. The hello-runtimes acceptance arm.
 6. The php.net release monitor.
