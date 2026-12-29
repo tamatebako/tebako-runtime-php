@@ -61,7 +61,12 @@ RSpec.describe TebakoPhpBuilder::PhpBuild do
 
   it "carries the fcntl compatibility macro used by the -jit Makefile substitution" do
     expect(described_class::JIT_FCNTL_COMPAT_MACRO).to eq("-Dfcntl=tebako_fcntl")
-    expect(File.read(File.join(REPO_ROOT, "build", "resources", "tebako_php_main.c")))
-      .to include("int tebako_fcntl(int fd, int cmd, ...)")
+    wrapper = File.read(File.join(REPO_ROOT, "build", "resources", "tebako_php_main.c"))
+    expect(wrapper).to include("int tebako_fcntl(int fd, int cmd, ...)")
+    # The wrapper's raw-syscall path takes SYS_fcntl from the platform's
+    # <sys/syscall.h> — never a hardcoded Darwin number, which on Linux
+    # would name a different syscall than fcntl.
+    expect(wrapper).to include("#include <sys/syscall.h>")
+    expect(wrapper).not_to match(/#define SYS_fcntl\s+\d+/)
   end
 end

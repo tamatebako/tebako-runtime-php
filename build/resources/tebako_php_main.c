@@ -60,10 +60,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/syscall.h> /* SYS_fcntl: the tebako_fcntl raw-syscall path */
 #include <unistd.h>
 #if defined(__APPLE__)
 #include <mach-o/dyld.h> /* _NSGetExecutablePath */
-#include <sys/syscall.h>
 #endif
 
 /* --- the fcntl pointer-ABI compatibility wrapper -------------------------
@@ -88,7 +88,7 @@
  * fcntl/fcntl64 shim carries the pointer-width fix.
  */
 #ifndef SYS_fcntl
-#define SYS_fcntl 92 /* Darwin */
+#error "no SYS_fcntl from <sys/syscall.h>: the tebako_fcntl raw-syscall path cannot name its syscall"
 #endif
 
 typedef int (*tebako_fcntl_impl_fn)(int, int, int);
