@@ -39,9 +39,10 @@
     WITHOUT the load-bearing grant).
   allow-jit — REQUIRED for the -jit flavor line: php's OPcache tracing
     JIT (the only php JIT surface) needs the hardened-runtime JIT
-    entitlement on macOS. The plain line builds no OPcache (--disable-all)
-    so the grant is inert there; it rides the one profile so both lines
-    share the same sign+notarize pipeline (spec 31).
+    entitlement on macOS. The plain line builds no OPcache (the
+    extension policy is all-off at configure), so the grant is inert
+    there; it rides the one profile so both lines share the same
+    sign+notarize pipeline (spec 31).
 
   Keep each <true/> on its own line: the embedding check in
   ci/macos-sign-notarize-runtime.sh counts them AND greps each key
