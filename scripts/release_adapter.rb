@@ -37,20 +37,25 @@ require "tebako_php_builder"
 
 # The factory's release policy, delegated to the version model that owns
 # each grammar (TebakoPhpBuilder::PhpVersion — spec 00 §10's single-owner
-# rule; nothing here re-derives a name or a grammar). php ships no flavor
-# lines and no DLL facet, so the defaults carry those axes.
+# rule; nothing here re-derives a name or a grammar). php ships no DLL
+# facet, so the default carries that axis; the -jit flavor line and the
+# musl libc legs ride the capabilities line.
 class PhpReleaseAdapter < TebakoRelease::Adapter
   # The additive capabilities line of a manifest entry (spec 13 §2a,
-  # tebako#1347). Fixed vocabulary only: this factory's minimal build
-  # ships no JIT (--disable-all; OPcache is not built), so the only
-  # capability a leg can declare is `musl` on the musl libc legs.
+  # tebako#1347). Fixed vocabulary only: `jit` for a -jit flavor line
+  # (OPcache built and enabled with the tracing JIT), `musl` on the musl
+  # libc legs. Both are display metadata owned by this factory, never a
+  # selector axis — the flavor rides the version line.
   def capabilities(version:, platform_id:)
-    _ = version
-    platform_id.include?("musl") ? ["musl"] : []
+    php = TebakoPhpBuilder::PhpVersion.new(version)
+    caps = []
+    caps << TebakoPhpBuilder::PhpVersion::FLAVOR_JIT if php.jit?
+    caps << "musl" if platform_id.include?("musl")
+    caps
   end
 
-  # The package-name grammar's version capture (x.y.z — plain; flavor
-  # lines, when a census demands one, ride PhpVersion's grammar).
+  # The package-name grammar's version capture (x.y.z plus the optional
+  # -jit flavor suffix) — PhpVersion::LINE_GRAMMAR_SOURCE owns it.
   # LINE_GRAMMAR_SOURCE, never LINE_PATTERN.source: the gem's parse
   # wraps the source in its own \A…\z and numbers the captures, so an
   # anchored/named-group source would never match.

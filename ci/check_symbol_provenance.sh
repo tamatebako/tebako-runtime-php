@@ -94,8 +94,23 @@ dis=""
 if command -v objdump >/dev/null 2>&1; then
   dis="$(objdump -d --disassemble=main "$EXE" 2>/dev/null || true)"
 fi
-if [ -z "$(printf '%s\n' "$dis" | grep 'main>:' || true)" ] && command -v llvm-objdump >/dev/null 2>&1; then
-  dis="$(llvm-objdump -d --disassemble-symbols=main "$EXE" 2>/dev/null || true)"
+# llvm-objdump resolves from PATH, else through xcrun (the Xcode
+# toolchain's copy sits off PATH on the macOS runners). The Mach-O
+# symbol spelling carries the leading underscore and the ELF one does
+# not — `--disassemble-symbols=main` on a Mach-O exe yields an empty
+# body with no diagnostic, so both spellings are tried.
+llvm_objdump=""
+if command -v llvm-objdump >/dev/null 2>&1; then
+  llvm_objdump="llvm-objdump"
+elif command -v xcrun >/dev/null 2>&1; then
+  llvm_objdump="$(xcrun --find llvm-objdump 2>/dev/null || true)"
+fi
+if [ -z "$(printf '%s\n' "$dis" | grep 'main>:' || true)" ] && [ -n "$llvm_objdump" ]; then
+  for sym in main _main; do
+    dis="$("$llvm_objdump" -d --disassemble-symbols="$sym" "$EXE" 2>/dev/null || true)"
+    if printf '%s\n' "$dis" | grep -q 'main>:'; then break; fi
+    dis=""
+  done
 fi
 if [ -z "$(printf '%s\n' "$dis" | grep 'main>:' || true)" ] && command -v otool >/dev/null 2>&1; then
   # darwin last resort: /usr/bin/objdump is a deprecation shim and

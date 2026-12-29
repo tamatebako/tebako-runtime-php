@@ -46,7 +46,10 @@ coordinator. Stages:
    artifact. The linux legs docker-run the digest-pinned `tpkg-builder`
    image per step (the python factory's container grammar: the
    alpine-based musl image cannot host node actions, so the job-level
-   `container:` form is out); the macos legs are runner-native.
+   `container:` form is out); the macos legs are runner-native. A `-jit`
+   flavor line needs no extra provisioning: php's OPcache JIT builds
+   in-tree from the bundled DynASM generator (no external LLVM/capstone),
+   and its configure line + env-image `php.ini` are covered below.
 
    The sign arm's entitlement profile (`ci/runtime.entitlements`)
    carries **allow-dyld-environment-variables** — the load-bearing
@@ -93,14 +96,17 @@ defaults to **false**: publishing is an explicit operator act.
 `lint.yml` is the static gate (no builds): the same contract check, the
 catalog/matrix resolution (the explicit-version filter sample is read
 from the catalog, never hardcoded in the workflow), a `ruby -c` sweep
-over every authored ruby file, and a parse pass over every authored
-YAML/JSON.
+over every authored ruby file, the rspec suite (`spec/`), and a parse
+pass over every authored YAML/JSON.
 
 ## The inputs (both pinned, both verified)
 
 - **php source** — `www.php.net/distributions/php-<v>.tar.gz`,
-  sha256-pinned per version in `versions.yml`. There is NO tamatebako
-  php source factory; the tarball is upstream's pristine release.
+  sha256-pinned per base version in `versions.yml`. There is NO
+  tamatebako php source factory; the tarball is upstream's pristine
+  release. A `-jit` flavor line (`x.y.z-jit`) consumes the SAME tarball
+  and pin as its base version (`PhpVersion#base_version`; the flavor is
+  a configure-time ability, never a second source artifact).
   `SourceFetcher` downloads and verifies; a checksum mismatch is a
   named error, never a re-fetch.
 - **the link unit** — `link-unit-<ver>-<pid>.tar.gz` from the pinned
@@ -141,6 +147,87 @@ live without), the answer is a tamatebako **source factory** for php —
 the tamatebako/ruby and tamatebako/python pattern — never a factory-
 side hot-patch of php C source. Do not resurrect the incident-era
 pattern the ruby factory's build-chain doc names.
+
+## The -jit flavor line (OPcache tracing JIT)
+
+A build ability rides the release line (the version string), never a
+selector axis (spec 28 §8's truffleruby precedent; tebako-runtime-python's
+`3.13.15-jit`/`3.14.7-jit` is the direct model). `PhpVersion` owns the
+grammar (`x.y.z` + optional `-jit`, `LINE_GRAMMAR_SOURCE`), the 8.0 JIT
+floor, and the base/flavor split; the schema mirrors the pattern,
+`check_contract` parses every catalog line through the model and
+cross-locks flavor lines to their base source pins, and the release
+gem's package-filename parse interpolates the same grammar through
+`scripts/release_adapter.rb`. Catalog and full carry
+`8.4.29-jit`/`8.5.14-jit`/`8.6.1-jit`; tidy stays the plain `8.4.29`.
+
+- **configure / OPcache shape (8.4 vs 8.5+):** `PhpVersion#opcache_builtin?`
+  splits the upstream arms. On php 8.4 OPcache is an opt-in shared
+  `zend_extension` (`--disable-all` disables it; `-jit` adds
+  `--enable-opcache --enable-opcache-jit`). On php 8.5+ OPcache is always
+  built into the binary and always loaded (the `--enable-opcache` flag was
+  removed and no `opcache.so` exists — UPGRADING 8.5), so `-jit` adds
+  `--enable-opcache-jit` alone and the plain line spells
+  `--disable-opcache-jit` so the JIT is not compiled into the plain
+  binary. `PhpBuild` extracts into a flavor-qualified source tree
+  (`php-<base>-src-jit`) so plain and jit builds in one prefix never
+  share a Makefile/object tree.
+- **env image:** `ImageBuilder` deploys `lib/php.ini` — php's compiled-in
+  `PHP_CONFIG_FILE_PATH` is `<mount-root>/lib` (`/__tfs__/lib`, verified
+  against 8.4.29's configure) — with `opcache.enable=1`,
+  `opcache.enable_cli=1`, `opcache.jit=tracing`,
+  `opcache.jit_buffer_size=64M`. On 8.4 it also asserts the staged
+  `opcache.so` under the compiled-in extension dir
+  (`lib/php/extensions/no-debug-non-zts-<api>/`, named error 131 when
+  missing) and carries `zend_extension=opcache`; on 8.5+ there is no
+  shared object and no `zend_extension` line (upstream warns on it). The
+  plain line ships no `php.ini`: on 8.4 OPcache/JIT are absent, on 8.5+
+  upstream still loads OPcache but CLI is off and the JIT is not built.
+- **plan / boot gate:** `compute_matrix` validates each line through
+  `PhpVersion`, marks the leg `jit: true`, and skips a `-jit` line loudly
+  on a platform/arch outside `Platform::JIT_OSES`/`JIT_ARCHES` (upstream's
+  `host_cpu` whitelist `i[34567]86*|x86*|aarch64|amd64`; every current
+  env row — linux-gnu x86_64, linux-musl x86_64/arm64, macos x86_64/arm64 —
+  is admitted; musl is not excluded upstream and macOS arm64 is NTS, not
+  ZTS). `tools/boot_smoke`'s `jit` scenario proves both directions: a
+  `-jit` line reports OPcache loaded with
+  `opcache_get_status()['jit']['on']` true and the configure command
+  carries the flavor flags; a plain line reports OPcache/JIT absent (8.4
+  extension/function absent; 8.5+ OPcache is upstream-always-loaded, so
+  CLI off + no JIT + `--disable-opcache-jit` in the configure line). The
+  macOS hardened-runtime JIT entitlement
+  (`com.apple.security.cs.allow-jit`) is already in
+  `ci/runtime.entitlements` — required for the `-jit` line.
+- **shim fcntl compatibility (current link unit):** the consumed link
+  unit's preload shim interposes `fcntl`/`fcntl64` with a 32-bit third
+  argument (`arg: c_int` / the Darwin arm64 trampoline's `ldr w2`), so
+  OPcache's startup `fcntl(lock_file, F_SETLKW, &struct flock)` returns
+  `EFAULT` ("Cannot create lock - Bad address (14)") on every mounted
+  boot. On `-jit` lines `PhpBuild#apply_jit_fcntl_compat` appends
+  `JIT_FCNTL_COMPAT_MACRO` (`-Dfcntl=tebako_fcntl`) to the generated
+  Makefile's `CPPFLAGS`; the fs TU's `tebako_fcntl` wrapper sends host
+  fds to the raw `SYS_fcntl` syscall with the full pointer argument and
+  delegates memfs fds (`tebako_fd_is_embedded`) to the shim's exported
+  `fcntl_impl`. This is a generated-Makefile substitution (no php source
+  patch); removal condition: delete the wrapper, macro and substitution
+  when the consumed link unit's fcntl shim carries the pointer-width fix.
+- **shared-extension allocator (php 8.4):** the closure's ELF
+  `libjemalloc.a` defines un-prefixed `malloc`/`free`/`calloc`/`realloc`
+  (the Darwin archive is `je_`-prefixed, no `malloc`, never pulled), and
+  GNU ld scans the static group before libc — the exe's malloc family
+  bound to jemalloc while a dlopen'd `opcache.so` (php 8.4's
+  `zend_extension=opcache`) resolved its versioned `free@GLIBC_2.2.5` to
+  glibc's, so `free(accel_globals->key)` aborted with "free(): invalid
+  pointer" at shutdown on every 8.4 `-jit` boot. `Mlibs#link_libraries`
+  drops `Mlibs::EXCLUDED_CLOSURE_LIBRARIES` (`libjemalloc.a`) on both
+  link shapes: one allocator (libc's) across the exe and every extension
+  it loads. Nothing in the unit needs jemalloc (the driver's `sdallocx`
+  reference is weak).
+- **caveats:** JIT benefit is workload-dependent (CPU-heavy loops gain,
+  I/O-bound request scripts may see little or none — the Ruby JIT guide's
+  caveat). `TEBAKO_MOUNT_ROOT` relocates the image mount while php's
+  compiled-in config path still names `/__tfs__`, so the `-jit` line
+  boots plain (no `php.ini`; CLI OPcache/JIT off) under an override.
 
 ## The cache architecture
 
@@ -191,14 +278,25 @@ surface that records the flags — plus a fib(35) timing tripwire).
 - Source url/sha256 pins: `versions.yml` (cross-locked to the catalog
   by `scripts/check_contract.rb`).
 - Env vocabulary (os/arch/host/container): `.github/matrix.json`.
-- The extension policy (`CONFIGURE_ARGS`), the Makefile substitution
-  anchors, the mount root, the flags honesty pair: `build/lib/tebako_php_builder/php_build.rb`
-  and `platform.rb`.
+- The extension policy (`CONFIGURE_ARGS` + the flavor configure args
+  `JIT_SHARED_OPCACHE_ARGS`/`JIT_BUILTIN_OPCACHE_ARGS`/
+  `PLAIN_BUILTIN_OPCACHE_ARGS`), the fcntl compatibility macro
+  (`JIT_FCNTL_COMPAT_MACRO`) and its wrapper (`tebako_fcntl` in
+  `build/resources/tebako_php_main.c`), the excluded closure archives
+  (`Mlibs::EXCLUDED_CLOSURE_LIBRARIES` in `mlibs.rb`), the Makefile
+  substitution anchors, the mount root, the flags honesty pair:
+  `build/lib/tebako_php_builder/php_build.rb` and `platform.rb`.
+- The env image's jit php.ini content + path, the compile-time
+  config-file/extension-dir contract it relies on: `image_builder.rb`
+  (`JIT_PHP_INI_SETTINGS`, `PHP_INI_PATH`).
+- The line grammar (`LINE_GRAMMAR_SOURCE`), the 8.0 JIT floor, the
+  base/flavor split, and the 8.5+ `opcache_builtin?` shape split:
+  `build/lib/tebako_php_builder/php_version.rb`.
 - The release machinery (publish/sign/audit): the tebako-release gem at
   `contract.yml`'s `release_tooling` tag (tamatebako/tebako-release-tooling
   is the single owner); this repo carries only its identity + policy in
   `scripts/release_adapter.rb`. The shard's additive `capabilities`
-  array (spec 13 §2a, tebako#1347) is declared there too: `musl` on the
-  musl legs only (the minimal `--disable-all` build ships no JIT).
+  array (spec 13 §2a, tebako#1347) is declared there too: `jit` on a
+  `-jit` flavor line, `musl` on the musl legs.
 - The boot-contract scenarios: `tools/boot_smoke`.
 - This architecture: `docs/build-chain.md`.

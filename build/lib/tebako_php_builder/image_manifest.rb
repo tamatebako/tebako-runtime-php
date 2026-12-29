@@ -124,10 +124,13 @@ module TebakoPhpBuilder
     # locked runtime capability triple. implementation + language_version
     # are the spec 28 §8 axis: `implementation` is REQUIRED for kind:
     # runtime and `php` is the php implementation of record (the php-src
-    # reference implementation; a future distinction — e.g. a JIT line —
+    # reference implementation; a flavor distinction — e.g. the -jit line —
     # rides the release line, never a constraint). `version` is the
     # published RELEASE LINE; `language_version` is the language level the
-    # runtime implements (the mri rule: equals version). abi_line is the
+    # runtime implements (the mri rule: equals version for plain lines, the
+    # BASE version for a -jit line — a jit build speaks exactly PHP 8.4.29,
+    # so language constraints match both flavors at the language level).
+    # abi_line is the
     # php major.minor (the "8.4" line; the exact PHP API version rides the
     # package's .abi facet). built_from.patch_set is "upstream" verbatim:
     # there is no tamatebako source factory for php — the consumed source

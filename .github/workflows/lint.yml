@@ -26,10 +26,9 @@
 # The lint gate: everything that can be proven WITHOUT real builds —
 # contract.yml against its schema + the driver-source parity arm, the
 # version catalog resolvable, the leg matrix computable, every authored
-# YAML/JSON parseable, every authored ruby file ruby -c clean. The build
-# leg's own gates (provenance, boot smoke) live in build-linux-gnu.yml.
-# (tebako-runtime-python's lint.yml port, minus the rspec suite — the
-# boot-contract parity spec/ arrives with its own increment.)
+# YAML/JSON parseable, every authored ruby file ruby -c clean, and the
+# spec suite green. The build leg's own gates (provenance, boot smoke)
+# live in _build-platform.yml.
 name: lint
 
 on:
@@ -97,6 +96,13 @@ jobs:
             ruby -c "$f" >/dev/null || { echo "::error::ruby -c failed: $f"; exit 1; }
             echo "ruby -c ok: $f"
           done
+
+      # The spec suite (spec/): proves without real builds, exactly this
+      # gate's charter (the php version grammar + -jit floor, the
+      # release adapter's jit/musl capabilities, the matrix engine's
+      # flavor legs, the contract cross-lock, ImageBuilder's php.ini).
+      - name: rspec
+        run: bundle exec rspec
 
       - name: parse every authored YAML/JSON
         run: |

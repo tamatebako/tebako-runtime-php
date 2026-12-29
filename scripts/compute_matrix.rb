@@ -51,6 +51,10 @@
 #   host_id                   — this factory's package-name platform id
 #                               (Platform::HOST_IDS — the exe/image
 #                               grammar tebako-runtime-<ver>-php-<php>-<host_id>)
+#   jit                       — true on a -jit flavor line (the release-line
+#                               flavor axis — PhpVersion owns the grammar);
+#                               php's OPcache JIT uses the bundled DynASM, so
+#                               no external toolchain is provisioned
 #   container                 — the tpkg-builder image ref with
 #                               contract.yml's container_version tag
 #                               applied, null for the runner-native legs
@@ -145,10 +149,20 @@ env.each do |row|
   phps.each do |php|
     # The line grammar is validated at the contract gate; the planner
     # re-validates so a catalog drift fails HERE (exit 64), never mid-leg.
-    begin
+    line = begin
       TebakoPhpBuilder::PhpVersion.new(php)
     rescue TebakoPhpBuilder::Error => e
       usage_error "catalog line #{php.inspect}: #{e.message}"
+    end
+    # php's OPcache JIT whitelists host_cpu in ext/opcache/config.m4
+    # (x86/x86_64/aarch64), and this factory builds POSIX legs only —
+    # a jit line on any other platform/arch is skipped loudly, never
+    # built with JIT silently disabled.
+    if line.jit? && !TebakoPhpBuilder::Platform.jit_supported?(os, arch)
+      warn "note: #{php} skipped on #{os}/#{arch} — php's OPcache JIT needs a POSIX " \
+           "x86/x86_64/aarch64 host (upstream ext/opcache/config.m4; windows has no " \
+           "configure path in this factory yet)"
+      next
     end
     legs << {
       php: php,
@@ -158,6 +172,7 @@ env.each do |row|
       host_id: host_id,
       container: container,
       link_unit_pid: link_unit_pid,
+      jit: line.jit?,
       sign_tool_host_id: (os == "linux-musl" ? "linux-gnu-#{arch}" : host_id)
     }
     # The env row joins the expectations only when the row EMITTED a leg:

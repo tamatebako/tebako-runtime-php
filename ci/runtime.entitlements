@@ -37,11 +37,12 @@
     environment; only the grant above does (the two-key profile's
     comment conflated the two, which is how v0.1.0 shipped signed
     WITHOUT the load-bearing grant).
-  allow-jit — a grant, never a requirement: this factory builds no JIT
-    (php's opcache — the only php JIT surface — is off under the
-    disable-all configure line), so the entitlement is inert today;
-    it rides the profile so an opcache-enabled line never needs a
-    profile re-review.
+  allow-jit — REQUIRED for the -jit flavor line: php's OPcache tracing
+    JIT (the only php JIT surface) needs the hardened-runtime JIT
+    entitlement on macOS. The plain line builds no OPcache (the
+    extension policy is all-off at configure), so the grant is inert
+    there; it rides the one profile so both lines share the same
+    sign+notarize pipeline (spec 31).
 
   Keep each <true/> on its own line: the embedding check in
   ci/macos-sign-notarize-runtime.sh counts them AND greps each key

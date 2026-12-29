@@ -25,10 +25,12 @@
 
 # The ONE per-platform build workflow (tebako-runtime-python's
 # _build-platform.yml port, at this factory's scope — no windows legs, no
-# jit provisioning, no lang_infix era gate: php composes the tebako#716
-# language segment from its first line). Called by the three thin platform
-# triggers (build-<platform>.yml) and by the publish.yml coordinator —
-# never dispatched directly.
+# lang_infix era gate: php composes the tebako#716 language segment from
+# its first line). The -jit flavor lines need no extra provisioning: php's
+# OPcache JIT compiles in-tree via the bundled DynASM generator (no
+# external LLVM/capstone; build-time-only, nothing shipped). Called by the
+# three thin platform triggers (build-<platform>.yml) and by the
+# publish.yml coordinator — never dispatched directly.
 #
 # Stage 0 (parity): the contract gate's driver-source parity arm needs the
 #   pinned link-unit release's lib.rs — a raw.githubusercontent.com fetch

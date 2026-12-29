@@ -35,7 +35,15 @@ module TebakoPhpBuilder
   # (lib/tebako/layout.yaml), the preload shim (POSIX — REQUIRED: the
   # unpatched interpreter cannot read its own mounted image without it,
   # so a missing shim is a hard error here, never the ruby factory's
-  # degrade), and the L1 payload manifest (__tpkg__/manifest.yaml).
+  # degrade), and the L1 payload manifest (__tpkg__/manifest.yaml). The
+  # -jit flavor line also carries php.ini at lib/php.ini (php's compiled-in
+  # PHP_CONFIG_FILE_PATH is <mount-root>/lib — verified with 8.4.29's
+  # configure: /__tfs__/lib) enabling OPcache for CLI with the tracing
+  # JIT; the plain line ships no php.ini. On 8.4 the jit line's OPcache is
+  # the shared opcache.so staged under the compiled-in extension dir (the
+  # php.ini carries zend_extension=opcache); on 8.5+ OPcache is always
+  # built into the binary upstream, so the php.ini carries only the CLI/
+  # JIT directives (no zend_extension line — upstream warns on it).
   #
   # The interpreter binary itself is NOT in the image — the exe ships
   # beside it (the image-era runtime's two-artifact shape). bin/ is
@@ -64,6 +72,22 @@ module TebakoPhpBuilder
     }.freeze
     LAYOUT_PATH = File.join("lib", "tebako", "layout.yaml").freeze
 
+    # The -jit line's php.ini (the class comment): the compiled-in
+    # config-file path is <mount-root>/lib, so lib/php.ini inside the
+    # image root is what php reads at startup. On 8.4 zend_extension=opcache
+    # resolves against PHP_EXTENSION_DIR (the compiled-in
+    # <mount-root>/lib/php/extensions/no-debug-non-zts-<api> directory
+    # make install populates with opcache.so) — no absolute path baked;
+    # on 8.5+ OPcache is already in the binary, so no zend_extension line.
+    # The plain line never deploys this file.
+    PHP_INI_PATH = File.join("lib", "php.ini").freeze
+    JIT_PHP_INI_SETTINGS = <<~INI.freeze
+      opcache.enable=1
+      opcache.enable_cli=1
+      opcache.jit=tracing
+      opcache.jit_buffer_size=64M
+    INI
+
     # Pruned under the staged prefix tree (relative spellings): the
     # build-time surface (the class comment) and the man pages.
     PRUNE_TOP = %w[bin include share].freeze
@@ -91,6 +115,7 @@ module TebakoPhpBuilder
       prune(dest)
       deploy_preload(dest)
       deploy_layout(dest)
+      deploy_php_ini(dest)
       deploy_manifest(dest)
       dest
     end
@@ -134,6 +159,41 @@ module TebakoPhpBuilder
       )
       File.write(path, YAML.dump(declaration))
       puts "   ... env image layout declaration: #{path}"
+    end
+
+    # The -jit line's OPcache surface: on 8.4 assert the shared extension
+    # make install staged (opcache.so under the compiled-in extension dir)
+    # and deploy the php.ini that loads it; on 8.5+ OPcache is built into
+    # the binary, so only the php.ini is deployed. A missing 8.4 opcache
+    # extension is a named build error (131), never a jit line that boots
+    # plain.
+    def deploy_php_ini(tree)
+      return unless @php.jit?
+
+      opcache = @php.opcache_builtin? ? nil : staged_opcache_extension(tree)
+      path = File.join(tree, PHP_INI_PATH)
+      FileUtils.mkdir_p(File.dirname(path))
+      File.write(path, jit_php_ini)
+      puts "   ... jit php.ini: #{path}#{opcache ? " (opcache: #{File.basename(opcache)})" : " (opcache built in)"}"
+    end
+
+    def staged_opcache_extension(tree)
+      opcache = Dir.glob(File.join(tree, "lib", "php", "extensions", "*", "opcache.*")).first
+      return opcache if opcache
+
+      raise TebakoPhpBuilder::Error.new(
+        "the -jit build staged no opcache extension under lib/php/extensions/ — " \
+        "the env image cannot enable OPcache/JIT without it", 131
+      )
+    end
+
+    def jit_php_ini
+      lines = ["; tebako php runtime (-jit flavor): OPcache with tracing JIT on for CLI."]
+      unless @php.opcache_builtin?
+        lines << "; zend_extension resolves against the compiled-in PHP_EXTENSION_DIR."
+        lines << "zend_extension=opcache"
+      end
+      "#{lines.join("\n")}\n#{JIT_PHP_INI_SETTINGS}"
     end
 
     def deploy_manifest(tree)

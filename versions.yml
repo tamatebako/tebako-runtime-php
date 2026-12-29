@@ -28,9 +28,12 @@
 # legs download php.net's published release tarballs directly, so THIS
 # file is the source-pin trust anchor — the sha256 recorded beside each
 # url, verified at fetch time (a mismatch is a hard error, never a
-# refetch). The grammar mirrors tamatebako/ruby's versions.yml (the
-# source-factory shape this factory will flow from if a tamatebako/php
-# source factory ever opens).
+# refetch). Keys are BASE versions: a -jit flavor line (x.y.z-jit) consumes
+# its base version's pin and tarball — the flavor is a configure-time
+# ability of the same pristine source, never a second source artifact.
+# The grammar mirrors tamatebako/ruby's versions.yml (the source-factory
+# shape this factory will flow from if a tamatebako/php source factory
+# ever opens).
 #
 # contract.yml's php.catalog selects which of these pinned versions the
 # matrix builds; scripts/check_contract.rb locks the two (a catalog
