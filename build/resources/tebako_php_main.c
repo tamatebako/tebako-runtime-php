@@ -51,14 +51,179 @@
 #define _GNU_SOURCE
 #endif
 
+#include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
+#include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #if defined(__APPLE__)
 #include <mach-o/dyld.h> /* _NSGetExecutablePath */
+#include <sys/syscall.h>
 #endif
+
+/* --- the fcntl pointer-ABI compatibility wrapper -------------------------
+ *
+ * The link-unit preload shim (libtfs_preload) interposes fcntl/fcntl64 with
+ * a 32-bit third parameter (its Rust shim declared `arg: c_int` and the
+ * Darwin arm64 trampoline hoists a 32-bit word). That is harmless for the
+ * fd-flag commands, but PHP's OPcache takes zend_shared_alloc_lock() through
+ * fcntl(lock_file, F_SETLKW, &struct flock) at CLI startup when
+ * opcache.enable_cli=1 — the truncated pointer makes the kernel answer
+ * EFAULT ("Cannot create lock - Bad address (14)") and every mounted boot
+ * fails before PHP runs.
+ *
+ * On -jit lines PhpBuild appends -Dfcntl=tebako_fcntl to the generated
+ * Makefile's CPPFLAGS, so every PHP/opcache fcntl call lands here. Host
+ * fds go straight to the raw SYS_fcntl syscall with the full 64-bit
+ * argument; memfs fds (TEBAKO_FD_FLAG) are delegated to the shim's own
+ * exported fcntl_impl so its descriptor-flag semantics stay untouched.
+ *
+ * REMOVAL CONDITION: remove this wrapper, its Makefile CPPFLAGS
+ * substitution, and the tebako_fcntl macro once the consumed link unit's
+ * fcntl/fcntl64 shim carries the pointer-width fix.
+ */
+#ifndef SYS_fcntl
+#define SYS_fcntl 92 /* Darwin */
+#endif
+
+typedef int (*tebako_fcntl_impl_fn)(int, int, int);
+typedef int (*tebako_fd_is_embedded_fn)(int);
+
+/* The preload shim's exported bits (its fcntl_impl is the fd-flag path
+ * the shim already owns; tebako_fd_is_embedded is the pure
+ * TEBAKO_FD_FLAG test from include/tebako/fs/c_api.h). Both are looked
+ * up lazily: a bare boot carries no shim and therefore no memfs fds. */
+static tebako_fcntl_impl_fn tebako_shim_fcntl_impl(void) {
+    static tebako_fcntl_impl_fn fn;
+    static int resolved;
+    if (!resolved) {
+        fn = (tebako_fcntl_impl_fn)dlsym(RTLD_DEFAULT, "fcntl_impl");
+        resolved = 1;
+    }
+    return fn;
+}
+
+static int tebako_fd_is_memfs(int fd) {
+    static tebako_fd_is_embedded_fn fn;
+    static int resolved;
+    if (!resolved) {
+        fn = (tebako_fd_is_embedded_fn)dlsym(RTLD_DEFAULT, "tebako_fd_is_embedded");
+        resolved = 1;
+    }
+    return fn != NULL ? fn(fd) : 0;
+}
+
+static int tebako_fcntl_is_ptr_arg(int cmd) {
+    switch (cmd) {
+#ifdef F_GETLK
+        case F_GETLK:
+#endif
+#ifdef F_SETLK
+        case F_SETLK:
+#endif
+#ifdef F_SETLKW
+        case F_SETLKW:
+#endif
+#ifdef F_OFD_GETLK
+        case F_OFD_GETLK:
+#endif
+#ifdef F_OFD_SETLK
+        case F_OFD_SETLK:
+#endif
+#ifdef F_OFD_SETLKW
+        case F_OFD_SETLKW:
+#endif
+#ifdef F_GETOWN_EX
+        case F_GETOWN_EX:
+#endif
+#ifdef F_SETOWN_EX
+        case F_SETOWN_EX:
+#endif
+#ifdef F_GET_RW_HINT
+        case F_GET_RW_HINT:
+#endif
+#ifdef F_SET_RW_HINT
+        case F_SET_RW_HINT:
+#endif
+#ifdef F_GET_FILE_RW_HINT
+        case F_GET_FILE_RW_HINT:
+#endif
+#ifdef F_SET_FILE_RW_HINT
+        case F_SET_FILE_RW_HINT:
+#endif
+#ifdef F_GETPATH
+        case F_GETPATH:
+#endif
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+static int tebako_fcntl_has_no_arg(int cmd) {
+    switch (cmd) {
+#ifdef F_GETFD
+        case F_GETFD:
+#endif
+#ifdef F_GETFL
+        case F_GETFL:
+#endif
+#ifdef F_GETOWN
+        case F_GETOWN:
+#endif
+#ifdef F_GETSIG
+        case F_GETSIG:
+#endif
+#ifdef F_GETLEASE
+        case F_GETLEASE:
+#endif
+#ifdef F_GETPIPE_SZ
+        case F_GETPIPE_SZ:
+#endif
+#ifdef F_GET_SEALS
+        case F_GET_SEALS:
+#endif
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+/* The renamed fcntl (the Makefile's -Dfcntl=tebako_fcntl on -jit lines). */
+int tebako_fcntl(int fd, int cmd, ...) {
+    uintptr_t arg = 0;
+    va_list ap;
+
+    va_start(ap, cmd);
+    if (tebako_fcntl_is_ptr_arg(cmd)) {
+        arg = (uintptr_t)va_arg(ap, void *);
+    } else if (!tebako_fcntl_has_no_arg(cmd)) {
+        arg = (uintptr_t)(unsigned int)va_arg(ap, int);
+    }
+    va_end(ap);
+
+    if (tebako_fd_is_memfs(fd)) {
+        tebako_fcntl_impl_fn shim = tebako_shim_fcntl_impl();
+        if (shim != NULL)
+            return shim(fd, cmd, (int)arg);
+        errno = EBADF;
+        return -1;
+    }
+
+#if defined(__APPLE__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    return (int)syscall(SYS_fcntl, fd, cmd, arg);
+#pragma clang diagnostic pop
+#else
+    return (int)syscall(SYS_fcntl, fd, cmd, arg);
+#endif
+}
 
 /* The spec-17 driver ABI (tamatebako/tebako crates/tebako-driver ffi.rs). */
 extern int tebako_driver_boot(int *argc, char ***argv, const char *runtime_root);

@@ -177,6 +177,19 @@ stays the plain `8.4.29` (the primary smoke set stays minimal).
   In every case `ImageBuilder` deploys `lib/php.ini` — php's compiled-in
   config-file path is `<mount-root>/lib` (`/__tfs__/lib`, verified
   against 8.4.29's configure).
+- **Runtime compatibility:** the link-unit preload shim installed today
+  interposes `fcntl`/`fcntl64` with a 32-bit third argument; OPcache's
+  startup lock takes `fcntl(lock_file, F_SETLKW, &struct flock)` and
+  would fail `EFAULT` ("Cannot create lock - Bad address (14)") whenever
+  the mount makes the shim active. On `-jit` lines `PhpBuild` appends
+  `JIT_FCNTL_COMPAT_MACRO` (`-Dfcntl=tebako_fcntl`) to the generated
+  Makefile's `CPPFLAGS`, routing every PHP/OPcache `fcntl` call through
+  the fs TU's `tebako_fcntl` wrapper: host fds go to the raw `SYS_fcntl`
+  syscall with the full 64-bit argument, and memfs fds are delegated to
+  the shim's own exported `fcntl_impl` so its descriptor-flag semantics
+  stay intact. Removal condition: drop the wrapper + Makefile substitution
+  when the consumed link unit's `fcntl` shim carries the pointer-width
+  fix.
 - **Default-on posture:** the shipped `php.ini` turns OPcache CLI and the
   tracing JIT on (`opcache.enable=1`, `opcache.enable_cli=1`,
   `opcache.jit=tracing`, `opcache.jit_buffer_size=64M`; on 8.4 it also

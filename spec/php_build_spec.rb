@@ -58,4 +58,10 @@ RSpec.describe TebakoPhpBuilder::PhpBuild do
     expect(args).to include("--disable-opcache-jit")
     expect(args).not_to include("--enable-opcache-jit", "--enable-opcache")
   end
+
+  it "carries the fcntl compatibility macro used by the -jit Makefile substitution" do
+    expect(described_class::JIT_FCNTL_COMPAT_MACRO).to eq("-Dfcntl=tebako_fcntl")
+    expect(File.read(File.join(REPO_ROOT, "build", "resources", "tebako_php_main.c")))
+      .to include("int tebako_fcntl(int fd, int cmd, ...)")
+  end
 end

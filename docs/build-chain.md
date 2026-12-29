@@ -198,6 +198,19 @@ gem's package-filename parse interpolates the same grammar through
   macOS hardened-runtime JIT entitlement
   (`com.apple.security.cs.allow-jit`) is already in
   `ci/runtime.entitlements` — required for the `-jit` line.
+- **shim fcntl compatibility (current link unit):** the consumed link
+  unit's preload shim interposes `fcntl`/`fcntl64` with a 32-bit third
+  argument (`arg: c_int` / the Darwin arm64 trampoline's `ldr w2`), so
+  OPcache's startup `fcntl(lock_file, F_SETLKW, &struct flock)` returns
+  `EFAULT` ("Cannot create lock - Bad address (14)") on every mounted
+  boot. On `-jit` lines `PhpBuild#apply_jit_fcntl_compat` appends
+  `JIT_FCNTL_COMPAT_MACRO` (`-Dfcntl=tebako_fcntl`) to the generated
+  Makefile's `CPPFLAGS`; the fs TU's `tebako_fcntl` wrapper sends host
+  fds to the raw `SYS_fcntl` syscall with the full pointer argument and
+  delegates memfs fds (`tebako_fd_is_embedded`) to the shim's exported
+  `fcntl_impl`. This is a generated-Makefile substitution (no php source
+  patch); removal condition: delete the wrapper, macro and substitution
+  when the consumed link unit's fcntl shim carries the pointer-width fix.
 - **caveats:** JIT benefit is workload-dependent (CPU-heavy loops gain,
   I/O-bound request scripts may see little or none — the Ruby JIT guide's
   caveat). `TEBAKO_MOUNT_ROOT` relocates the image mount while php's
@@ -255,8 +268,10 @@ surface that records the flags — plus a fib(35) timing tripwire).
 - Env vocabulary (os/arch/host/container): `.github/matrix.json`.
 - The extension policy (`CONFIGURE_ARGS` + the flavor configure args
   `JIT_SHARED_OPCACHE_ARGS`/`JIT_BUILTIN_OPCACHE_ARGS`/
-  `PLAIN_BUILTIN_OPCACHE_ARGS`), the Makefile substitution anchors, the
-  mount root, the flags honesty pair:
+  `PLAIN_BUILTIN_OPCACHE_ARGS`), the fcntl compatibility macro
+  (`JIT_FCNTL_COMPAT_MACRO`) and its wrapper (`tebako_fcntl` in
+  `build/resources/tebako_php_main.c`), the Makefile substitution anchors,
+  the mount root, the flags honesty pair:
   `build/lib/tebako_php_builder/php_build.rb` and `platform.rb`.
 - The env image's jit php.ini content + path, the compile-time
   config-file/extension-dir contract it relies on: `image_builder.rb`

@@ -102,6 +102,11 @@ module TebakoPhpBuilder
       --disable-opcache-jit
     ].freeze
 
+    # The -jit lines' fcntl pointer-width compatibility macro (the fs TU's
+    # tebako_fcntl wrapper — see build/resources/tebako_php_main.c and
+    # apply_jit_fcntl_compat's removal condition).
+    JIT_FCNTL_COMPAT_MACRO = "-Dfcntl=tebako_fcntl"
+
     def initialize(platform:, php_version:, prefix:, tarball:, src_sha256:, # rubocop:disable Metrics/ParameterLists,Metrics/MethodLength
                    link_unit:, link_unit_dir:, repo_root:, jobs: nil, macos_deployment_target: nil)
       @platform = platform
@@ -351,6 +356,7 @@ module TebakoPhpBuilder
          "\\1 sapi/cli/tebako_php_main.o\\2"]
       ]
       substitutions.each { |(pattern, replacement)| content = content.gsub(pattern, replacement) }
+      content = apply_jit_fcntl_compat(content) if @php.jit?
       content += "\n#{MARKER}\nTEBAKO_LIBS = #{mlibs.tebako_libs}\n" \
                  "sapi/cli/tebako_php_main.o: sapi/cli/tebako_php_main.c\n" \
                  "\t$(CC) $(CPPFLAGS) -O2 -pthread -c sapi/cli/tebako_php_main.c -o sapi/cli/tebako_php_main.o\n"
@@ -366,11 +372,30 @@ module TebakoPhpBuilder
       puts "   ... Makefile substitutions applied"
     end
 
+    # The -jit lines' fcntl pointer-width compatibility bridge (see the
+    # fs TU's tebako_fcntl comment): remap php's fcntl calls to the fs
+    # TU's wrapper so OPcache's shared-memory lock works under the link
+    # unit's current preload shim. REMOVAL CONDITION: drop when the
+    # consumed link unit fixes the fcntl/fcntl64 argument width.
+    def apply_jit_fcntl_compat(content)
+      unless content.match?(/^CPPFLAGS = .*$/)
+        raise TebakoPhpBuilder::Error.new(
+          "no CPPFLAGS line in the generated Makefile — the jit fcntl compatibility wrapper cannot be wired", 103
+        )
+      end
+      content.sub(/^CPPFLAGS = (.*)$/) do
+        "CPPFLAGS = #{Regexp.last_match(1)} #{JIT_FCNTL_COMPAT_MACRO}"
+      end
+    end
+
     def verify_substitutions(content)
       missing = []
       missing << "the CLI entry compile recipe (-Dmain=php_cli_main)" unless content.include?("-Dmain=php_cli_main -c ")
       missing << "the BUILD_CLI link recipe" unless content.match?(/^BUILD_CLI = .*sapi\/cli\/tebako_php_main\.o \$\(TEBAKO_LIBS\) -o \$\(SAPI_CLI_PATH\)/)
       missing << "the $(SAPI_CLI_PATH) prerequisites" unless content.match?(/^\$\(SAPI_CLI_PATH\): .*sapi\/cli\/tebako_php_main\.o/)
+      if @php.jit? && !content.match?(/^CPPFLAGS = .* #{Regexp.escape(JIT_FCNTL_COMPAT_MACRO)}$/)
+        missing << "the jit fcntl compatibility macro (#{JIT_FCNTL_COMPAT_MACRO})"
+      end
       return if missing.empty?
 
       raise TebakoPhpBuilder::Error.new(
