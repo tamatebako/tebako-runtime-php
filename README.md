@@ -190,6 +190,17 @@ stays the plain `8.4.29` (the primary smoke set stays minimal).
   stay intact. Removal condition: drop the wrapper + Makefile substitution
   when the consumed link unit's `fcntl` shim carries the pointer-width
   fix.
+- **Shared OPcache allocator (php 8.4):** the link unit's closure ships
+  `libjemalloc.a`, whose ELF archive defines un-prefixed
+  `malloc`/`free`/`calloc`/`realloc` (the Darwin archive is
+  `je_`-prefixed and defines no `malloc`, so ld never pulls it). GNU ld
+  scans the static group before libc, so php's malloc family bound to
+  jemalloc while a dlopen'd `opcache.so` still resolved its versioned
+  `free@GLIBC_2.2.5` to glibc — `free(): invalid pointer` aborted every
+  8.4 `-jit` boot at shutdown. `Mlibs` drops the archive
+  (`EXCLUDED_CLOSURE_LIBRARIES`) so the exe and every extension it loads
+  share libc's allocator; nothing in the unit needs jemalloc (the
+  driver's `sdallocx` reference is weak).
 - **Default-on posture:** the shipped `php.ini` turns OPcache CLI and the
   tracing JIT on (`opcache.enable=1`, `opcache.enable_cli=1`,
   `opcache.jit=tracing`, `opcache.jit_buffer_size=64M`; on 8.4 it also

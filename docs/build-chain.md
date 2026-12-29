@@ -211,6 +211,18 @@ gem's package-filename parse interpolates the same grammar through
   `fcntl_impl`. This is a generated-Makefile substitution (no php source
   patch); removal condition: delete the wrapper, macro and substitution
   when the consumed link unit's fcntl shim carries the pointer-width fix.
+- **shared-extension allocator (php 8.4):** the closure's ELF
+  `libjemalloc.a` defines un-prefixed `malloc`/`free`/`calloc`/`realloc`
+  (the Darwin archive is `je_`-prefixed, no `malloc`, never pulled), and
+  GNU ld scans the static group before libc — the exe's malloc family
+  bound to jemalloc while a dlopen'd `opcache.so` (php 8.4's
+  `zend_extension=opcache`) resolved its versioned `free@GLIBC_2.2.5` to
+  glibc's, so `free(accel_globals->key)` aborted with "free(): invalid
+  pointer" at shutdown on every 8.4 `-jit` boot. `Mlibs#link_libraries`
+  drops `Mlibs::EXCLUDED_CLOSURE_LIBRARIES` (`libjemalloc.a`) on both
+  link shapes: one allocator (libc's) across the exe and every extension
+  it loads. Nothing in the unit needs jemalloc (the driver's `sdallocx`
+  reference is weak).
 - **caveats:** JIT benefit is workload-dependent (CPU-heavy loops gain,
   I/O-bound request scripts may see little or none — the Ruby JIT guide's
   caveat). `TEBAKO_MOUNT_ROOT` relocates the image mount while php's
@@ -270,8 +282,9 @@ surface that records the flags — plus a fib(35) timing tripwire).
   `JIT_SHARED_OPCACHE_ARGS`/`JIT_BUILTIN_OPCACHE_ARGS`/
   `PLAIN_BUILTIN_OPCACHE_ARGS`), the fcntl compatibility macro
   (`JIT_FCNTL_COMPAT_MACRO`) and its wrapper (`tebako_fcntl` in
-  `build/resources/tebako_php_main.c`), the Makefile substitution anchors,
-  the mount root, the flags honesty pair:
+  `build/resources/tebako_php_main.c`), the excluded closure archives
+  (`Mlibs::EXCLUDED_CLOSURE_LIBRARIES` in `mlibs.rb`), the Makefile
+  substitution anchors, the mount root, the flags honesty pair:
   `build/lib/tebako_php_builder/php_build.rb` and `platform.rb`.
 - The env image's jit php.ini content + path, the compile-time
   config-file/extension-dir contract it relies on: `image_builder.rb`
